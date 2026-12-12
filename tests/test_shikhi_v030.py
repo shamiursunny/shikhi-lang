@@ -50,14 +50,14 @@ class DataPreparation030Tests(unittest.TestCase):
         st.datasets["data"] = [
             {"instruction": "Q", "output": "A"},
             {"instruction": "Q", "output": "A"},
-            {"instruction": "Q2", "output": ""},
+            {"instruction": "Q2", "output": ""},\n            {"instruction": None, "output": None},
         ]
         shikhi.do_clean(st, {"name": "data", "operation": "remove_duplicates"})
         self.assertEqual(len(st.datasets["data"]), 2)
         report = shikhi.dataset_report(st.datasets["data"])
-        self.assertEqual(report["rows"], 2)
+        self.assertEqual(report["rows"], 3)
         self.assertEqual(report["duplicates"], 0)
-        self.assertEqual(report["empty_cells"], 1)
+        self.assertEqual(report["empty_cells"], 3)
 
     def test_clean_max_chars_and_empty_rows(self):
         st = shikhi.State()
