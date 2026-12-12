@@ -284,6 +284,7 @@ def run_worker() -> int:
 
     import torch
     import transformers
+    import transformers.trainer as transformers_trainer
     from transformers import Trainer as OriginalTrainer
 
     rank = int(os.environ.get("RANK", "0"))
@@ -345,10 +346,14 @@ def run_worker() -> int:
             return result
 
     original_trainer = transformers.Trainer
+    original_module_trainer = transformers_trainer.Trainer
     started = time.time()
 
     try:
+        # Patch both the public lazy-export and implementation module so
+        # Shikhi's function-local "from transformers import Trainer" is audited.
         transformers.Trainer = AuditedTrainer
+        transformers_trainer.Trainer = AuditedTrainer
         import shikhi
 
         os.chdir(workdir)
@@ -362,6 +367,7 @@ def run_worker() -> int:
 
     finally:
         transformers.Trainer = original_trainer
+        transformers_trainer.Trainer = original_module_trainer
         # Release NCCL resources on both success and failure. No barrier here:
         # a peer may already have failed and exited.
         try:
