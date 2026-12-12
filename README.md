@@ -215,7 +215,7 @@ The development branch also accepts these options in a teach statement:
 
 Example: teach brain with trainset epochs 3 lora 16 bits 4 validation validset save_steps 200 keep_checkpoints 3 resume auto seed 42 max_length 1024 grad_accum 4
 
-Checkpoint recovery is based on the Hugging Face Trainer checkpoint format. It does not guarantee recovery if the runtime storage is ephemeral or checkpoint files are incomplete. Store the .shikhi directory on persistent Kaggle output storage if you need it to survive a session reset. Checkpoint/configuration compatibility validation is still being developed.
+Checkpoint recovery is based on the Hugging Face Trainer checkpoint format. Shikhi writes a run manifest containing the model identifier, training configuration and train/validation dataset fingerprints, and refuses automatic recovery when an existing checkpoint workspace does not match. It does not guarantee recovery if runtime storage is ephemeral or checkpoint files are incomplete. Store the .shikhi directory on persistent Kaggle output storage if you need it to survive a session reset.
 
 ## Example Shikhi program
 
