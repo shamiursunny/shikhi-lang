@@ -1,4 +1,6 @@
 """Regression tests for the Shikhi 0.3.0 data-preparation milestone."""
+import os
+import tempfile
 import unittest
 import shikhi
 
