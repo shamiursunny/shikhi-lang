@@ -125,7 +125,8 @@ def run_case(label, *, gpu, bits, estimated_model_gb, expect_success):
 
     st = shikhi.State()
     st.model_id = "simulated/test-model"
-    st.datasets = {"train": [{"instruction": "Question", "output": "Answer"}],\n                    "valid": [{"instruction": "Validation question", "output": "Validation answer"}]}
+    st.datasets = {"train": [{"instruction": "Question", "output": "Answer"}],
+                    "valid": [{"instruction": "Validation question", "output": "Validation answer"}]}
     st.teach_cfg = {"data": "train", "epochs": 1, "lora": 8,
                     "bits": bits, "lr": 0.0002, "batch": 1, "validation": "valid"}
 
