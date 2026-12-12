@@ -690,6 +690,9 @@ def do_merge(st, args):
         target.mkdir(parents=True, exist_ok=False)
         merged.save_pretrained(target)
         tokenizer.save_pretrained(target)
+        source_metadata = Path(st.adapter_dir) / "shikhi_model.json"
+        if source_metadata.is_file():
+            shutil.copy2(source_metadata, target / "shikhi_model.json")
     except Exception as exc:
         if target.exists():
             shutil.rmtree(target, ignore_errors=True)
@@ -1516,7 +1519,10 @@ def real_train(st):
         tokenizer.save_pretrained(adapter_dir)
         metadata = {"shikhi_version": VERSION, "base_model": st.model_id, "config": cfg, "examples": len(rows),
                     "validation_examples": len(st.datasets.get(cfg.get("validation"), [])) if cfg.get("validation") else 0,
-                    "dataset_sha256": __import__("hashlib").sha256(json.dumps(rows, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest(),
+                    "dataset_sha256": hashlib.sha256(json.dumps(rows, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest(),
+                    "dataset_source": st.sources.get(cfg["data"]),
+                    "dataset_report": dataset_report(rows),
+                    "validation_source": st.sources.get(cfg.get("validation")) if cfg.get("validation") else None,
                     "python": sys.version, "torch": getattr(torch, "__version__", "unknown"),
                     "transformers": getattr(transformers_module, "__version__", "unknown"),
                     "target_modules": target_modules, "effective_save_steps": effective_save_steps, "training_metrics": training_metrics,
