@@ -288,6 +288,27 @@ def run_local_launcher(workdir_arg: str | None) -> int:
     return 0 if (summary["single_node_ddp_pass"] and artifacts_valid and baseline_checks["baseline_checks_pass"]) else 1
 
 
+def prepare_multinode(workdir_arg: str | None) -> int:
+    if not workdir_arg:
+        print("--prepare-multinode requires --workdir on shared storage.")
+        return 2
+    root = Path(workdir_arg).expanduser().resolve()
+    root.mkdir(parents=True, exist_ok=True)
+    evidence_dir = root / "evidence"
+    evidence_dir.mkdir(parents=True, exist_ok=True)
+    dataset = root / "qualification.csv"
+    program = root / "qualification.ai"
+    write_synthetic_dataset(dataset)
+    write_program(dataset, program)
+    print("Prepared shared multi-node workspace:", root)
+    print("SHIKHI_DDP_WORKDIR=", root)
+    print("SHIKHI_DDP_PROGRAM=", program)
+    print("SHIKHI_DDP_EVIDENCE_DIR=", evidence_dir)
+    print("Make these exact paths available on every host.")
+    print("Remove stale rank_*.json files from evidence/ before a new cluster run.")
+    return 0
+
+
 def run_worker() -> int:
     workdir = Path(os.environ["SHIKHI_DDP_WORKDIR"]).resolve()
     evidence_dir = Path(os.environ["SHIKHI_DDP_EVIDENCE_DIR"]).resolve()
@@ -401,11 +422,14 @@ def main() -> int:
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument("--launch-local", action="store_true")
     group.add_argument("--worker", action="store_true")
+    group.add_argument("--prepare-multinode", action="store_true")
     parser.add_argument("--workdir", default=None)
     args = parser.parse_args()
 
     if args.worker:
         return run_worker()
+    if args.prepare_multinode:
+        return prepare_multinode(args.workdir)
     return run_local_launcher(args.workdir)
 
 
