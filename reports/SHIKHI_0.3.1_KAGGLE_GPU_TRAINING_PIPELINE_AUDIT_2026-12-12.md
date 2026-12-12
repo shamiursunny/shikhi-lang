@@ -621,3 +621,95 @@ The two Tesla T4 GPUs were visible and recognized by Trainer, but distributed ex
 The appropriate next validation targets remain: map optimizer IDs to LoRA parameter names; inspect the live Trainer model wrapper during a controlled run; capture per-GPU utilization while training; run a multi-step experiment with a sufficiently sized train/validation/test split; test checkpoint resume in a separate workspace; and conduct TPU validation in a real TPU/XLA runtime. Preserve the existing adapter and checkpoint as the 0.3.0 baseline.
 
 **Scope:** This update is documentation-only. No `shikhi.py`, notebook, adapter, checkpoint, or default-branch file was changed.
+
+
+---
+
+# Addendum — Results 45–49: multi-GPU capability and Shikhi integration boundary (2026-12-12)
+
+This addendum records the follow-up CUDA diagnostics, source-code excerpts, and standalone multi-GPU training test. It supplements Results 1–44 and does not modify or reinterpret the earlier Shikhi training artifacts.
+
+## B1. CUDA memory and process topology — Result 45
+
+The diagnostic reported:
+
+| Metric | GPU 0 | GPU 1 |
+|---|---:|---:|
+| Device | Tesla T4 | Tesla T4 |
+| Allocated CUDA memory | 174.94 MB | 0 MB |
+| Reserved CUDA memory | 238.0 MB | 0 MB |
+
+The process reported `WORLD_SIZE=None`, `LOCAL_RANK=None`, and `CUDA_VISIBLE_DEVICES=None`. The Trainer class was the standard Transformers `Trainer`, and `torch.nn.DataParallel` was available.
+
+This was a memory snapshot, not a capture of the historical training step. It showed no GPU 1 allocation at the time of that diagnostic. Availability of the DataParallel class did not establish that Shikhi or Trainer had instantiated it.
+
+## B2. Training and runtime source inspection — Results 46–48
+
+The supplied `shikhi.py` excerpts show:
+
+- `_load_runtime()` loads the base model with `device_map="tpu"` for the TPU route and `device_map="auto"` otherwise, then loads the PEFT adapter.
+- `generate_answer()` moves non-TPU input tensors to the device of the first model parameter; TPU inputs remain on CPU according to the implementation comment.
+- `do_merge()` reloads the base model using `device_map="auto"`, loads the adapter and invokes `merge_and_unload()`.
+- `real_train()` creates model-loading kwargs with TPU, CPU or automatic placement, wraps the model with PEFT LoRA, constructs Hugging Face `TrainingArguments` and `Trainer`, and calls `trainer.train(resume_from_checkpoint=...)`.
+- Checkpoint selection supports automatic discovery and a validated manual path. The selected path is passed to the Trainer resume call.
+- After training, the implementation saves the adapter, tokenizer and metadata, including dataset hash, configuration, target modules, training metrics and validation metrics when available.
+
+The excerpts do not show an explicit `torch.nn.DataParallel` wrapper. They also do not prove what wrapper Trainer/Accelerate creates at runtime. Automatic model placement is not, by itself, proof of a defect or proof of multi-GPU execution.
+
+## B3. Standalone two-GPU PyTorch DataParallel training — Result 49
+
+A separate Kaggle test used:
+
+- Python 3.13.16
+- PyTorch 2.11.0+cu130
+- CUDA available
+- Two visible Tesla T4 GPUs
+- `torch.nn.DataParallel` with `device_ids=[0, 1]`
+- A neural network with forward propagation, cross-entropy loss, backward propagation and AdamW optimizer updates
+- Batch size 128 and ten training steps
+
+Observed output:
+
+| Metric | Result |
+|---|---:|
+| WORLD_SIZE | 1 |
+| DataParallel device IDs | [0, 1] |
+| Completed optimizer steps | 10 |
+| Training duration | 0.95 seconds |
+| Initial loss | 2.296769 |
+| Final loss | 1.667206 |
+| Output shape | (128, 10) |
+| GPU 0 peak allocated memory | 203.25 MB |
+| GPU 0 peak reserved memory | 242 MB |
+| GPU 1 peak allocated memory | 63.93 MB |
+| GPU 1 peak reserved memory | 100 MB |
+
+Both GPUs recorded nonzero peak CUDA allocation during the DataParallel workload. The ten forward/backward/optimizer steps completed. A cuBLAS warning stated that no current CUDA context existed and PyTorch was attempting to set the primary context; it did not stop this run.
+
+**Conclusion:** This is positive physical evidence that the Kaggle environment's PyTorch installation can execute a single-process DataParallel training workload across both Tesla T4 GPUs. `WORLD_SIZE=1` is expected for this DataParallel mode and does not invalidate the result.
+
+**Scope limitation:** This test used a standalone synthetic neural network. It did not invoke Shikhi's `real_train()`, Hugging Face Trainer, PEFT, or the Shikhi model-placement code. Therefore it does not prove Shikhi's own training integration uses both GPUs.
+
+## B4. Updated capability matrix
+
+| Capability | Evidence status |
+|---|---|
+| Shikhi syntax/parser and deterministic unit tests | Previously verified |
+| Shikhi one-step CUDA LoRA smoke test | Passed |
+| Adapter and checkpoint artifacts saved | Verified |
+| Adapter copies identical by SHA-256 | Verified |
+| Standalone PyTorch DataParallel across two T4 GPUs | Passed |
+| GPU 0 and GPU 1 participation in standalone test | Confirmed by nonzero peak allocation |
+| Shikhi Trainer multi-GPU execution | Not yet verified |
+| Shikhi DDP execution | Not tested |
+| Checkpoint resume end to end | Not tested |
+| Meaningful task learning/generalization | Not established |
+| TPU training/inference | Not verified |
+
+## B5. Updated project assessment
+
+The evidence supports describing Shikhi as an experimental bilingual English/Bangla AI workflow DSL with a working parser and a demonstrated CUDA LoRA training smoke test. The separate two-GPU test proves the Kaggle PyTorch runtime can use both Tesla T4 devices through DataParallel.
+
+The evidence does not yet justify an unqualified production-ready claim. Shikhi-level multi-GPU integration remains unverified, the earlier model-quality evaluation did not demonstrate task improvement, checkpoint restoration has not been validated end to end, and TPU execution remains unverified. Production readiness should be reconsidered only after these gaps are closed with reproducible tests and documented results.
+
+**Scope:** Documentation-only update. No application source code, notebook, model adapter, checkpoint, or training artifact was changed.
