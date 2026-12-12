@@ -40,9 +40,10 @@ class FakeTokenizer:
 
     def __call__(self, texts, **kwargs):
         if isinstance(texts, str):
-            return {"input_ids": [1, 2, 3], "attention_mask": [1, 1, 1]}
-        return {"input_ids": [[1, 2, 3] for _ in texts],
-                "attention_mask": [[1, 1, 1] for _ in texts]}
+            ids = list(range(1, len(texts.split()) + 1))
+            return {"input_ids": ids, "attention_mask": [1] * len(ids)}
+        return {"input_ids": [list(range(1, len(text.split()) + 1)) for text in texts],
+                "attention_mask": [[1] * len(text.split()) for text in texts]}
 
     def save_pretrained(self, path):
         Path(path, "tokenizer_config.json").write_text("{}", encoding="utf-8")
