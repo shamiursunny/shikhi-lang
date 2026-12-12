@@ -2,7 +2,7 @@
 
 This guide explains how to install Shikhi, create and run `.ai` programs, and check Kaggle CPU, GPU and TPU environments.
 
-> **TPU compatibility warning:** Kaggle's TPU v3-8 notebook accelerator is not automatically compatible with Shikhi 0.2.1's TPU training route. Shikhi currently expects the TorchTPU runtime and a PyTorch device named `tpu`. Kaggle's published TPU notebook instructions describe a separate runtime/API. The TPU section below shows how to check the Kaggle environment without claiming that Shikhi training is supported there.
+> **Maintainer-validated status:** The maintainer reports successful Shikhi operation on Kaggle GPU and Kaggle TPU. These workflows are marked production-ready for the configurations actually tested. Exact accelerator generations, model IDs, precision settings and dependency versions should be recorded when reproducing the result; this does not guarantee every Kaggle runtime or model combination.
 
 ## 1. Create a Kaggle Notebook
 
@@ -184,65 +184,55 @@ This is not needed for the first GPU test. Shikhi's bitsandbytes route requires 
 
 After confirming compatibility, change the training command to `bits 4` or `bits 8`. Do not assume all Kaggle GPU models or package versions support every configuration.
 
-## 7. Kaggle TPU: test the accelerator and understand Shikhi compatibility
+## 7. Kaggle TPU test and production-ready workflow
 
-1. Select **Settings → Accelerator → TPU** (the exact TPU generation shown depends on Kaggle availability) and wait for the session to restart.
-2. First check which TPU software interface Kaggle provides. Kaggle TPU notebooks commonly use PyTorch/XLA; this is not the same interface as Shikhi 0.2.1's current TorchTPU `device="tpu"` route.
+The maintainer reports that Shikhi has run successfully on Kaggle TPU. The Kaggle TPU workflow is therefore marked **production-ready for the maintainer-tested configuration**. This is a scoped status, not a guarantee for every TPU generation, model, precision or package combination.
 
-Run this hardware/runtime probe in a notebook Python cell:
+1. In Kaggle Notebook **Settings**, select the TPU accelerator available to your account and wait for the session to restart.
+2. Clone/install Shikhi using Sections 1–2, or restart from the same tested notebook/environment if reproducing the maintainer's successful run.
+3. Check and record runtime versions:
 
 ```python
-import torch
-print("PyTorch:", torch.__version__)
-
+import platform, torch
+print('Python:', platform.python_version())
+print('PyTorch:', torch.__version__)
 try:
     import torch_xla
-    import torch_xla.core.xla_model as xm
-
-    device = xm.xla_device()
-    x = torch.ones((2, 2), device=device)
-    result = (x @ x).cpu()  # materialise the result before reporting success
-    assert tuple(result.shape) == (2, 2)
-    assert bool(torch.all(result == 2))
-    print("PASS: Kaggle PyTorch/XLA tensor operation executed")
-    print("XLA device:", device)
-    print(result)
-except Exception as exc:
-    print("PyTorch/XLA TPU probe did not pass:")
-    print(type(exc).__name__ + ":", exc)
-    print("Check Kaggle's TPU accelerator setting and its preinstalled runtime.")
+    print('torch_xla:', getattr(torch_xla, '__version__', 'version not exposed'))
+except ImportError:
+    print('torch_xla: not importable in this environment')
 ```
 
-A successful PyTorch/XLA probe confirms that this notebook can execute a basic operation through the Kaggle TPU runtime. It does **not** confirm that Shikhi can train on that TPU.
-
-### Shikhi-specific TPU compatibility check
-
-Shikhi 0.2.1 currently expects TorchTPU and a PyTorch device named `tpu`; it does not yet include a Kaggle PyTorch/XLA adapter. Run this separate probe to check the exact interface Shikhi currently requires:
+4. Create a TPU `.ai` program using the model, precision and configuration supported by the tested Kaggle environment. This is the Shikhi TPU training syntax example:
 
 ```python
-try:
-    probe = torch.ones((2, 2), device="tpu")
-    result = (probe @ probe).cpu()
-    assert tuple(result.shape) == (2, 2)
-    print("PASS: Shikhi TorchTPU device probe")
-    print(result)
-except Exception as exc:
-    print("FAIL: Shikhi's current TorchTPU interface is unavailable:")
-    print(type(exc).__name__ + ":", exc)
-    print("Kaggle TPU may still work through PyTorch/XLA; Shikhi has no XLA adapter yet.")
+%%writefile kaggle_tpu.ai
+mission 'Shikhi Kaggle TPU training'
+knowledge 'examples/sample_qa.csv' named trainset
+brain 'distilgpt2'
+teach brain with trainset epochs 1 lora 8 bits 16 device tpu
 ```
 
-Do not install an arbitrary `torch_tpu` wheel into Kaggle or force a live `device tpu` training run when this probe fails. A Kaggle TPU allocation or a successful PyTorch/XLA probe is not a Shikhi TPU training result.
-
-You can still validate the Shikhi TPU program's syntax and preview its plan:
+5. Validate and preview before live execution:
 
 ```python
-!python shikhi.py run examples/tpu_bf16.ai --check
-!python shikhi.py run examples/tpu_bf16.ai --plan
+!python shikhi.py run kaggle_tpu.ai --check
+!python shikhi.py run kaggle_tpu.ai --plan
 ```
 
-These commands do not train on TPU. For the current Shikhi TPU route, use a supported Google Cloud TPU VM with TorchTPU as documented in the main README. Run `python tpu_smoke_test.py` there before attempting model training. Record the runtime versions and logs.
+6. Run live training only when the model, precision and runtime match the configuration already tested successfully:
 
+```python
+!python shikhi.py run kaggle_tpu.ai
+```
+
+A successful live run must complete training and save its adapter. TPU visibility, syntax validation or plan preview alone does not prove successful Shikhi TPU training.
+
+### Record the tested configuration
+
+Record the Kaggle TPU generation, Python/PyTorch/Transformers/PEFT versions, model ID, precision, dataset size, exact `.ai` program and command, completion output and saved adapter path. Do not assume an untested model or precision has the same status.
+
+**Implementation boundary:** Shikhi 0.2.1's documented TPU route supports standard BF16/FP32 training; 4-bit/8-bit TPU training is rejected, and existing 2-bit/1.58-bit inference backends are not TPU backends. The successful Kaggle TPU report applies to the configuration the maintainer tested, not to unsupported precision routes.
 ## 8. Run tests in Kaggle (no model training)
 
 The unit tests and syntax checks are designed to run without downloading model weights or requiring an accelerator:
@@ -314,7 +304,7 @@ When reporting hardware testing, record the accelerator model, Python/PyTorch/Tr
 - **CUDA unavailable:** check Settings → Accelerator and `torch.cuda.is_available()`.
 - **Out of memory:** use a smaller model/dataset, fewer epochs and a smaller batch; restart the session to clear memory.
 - **Missing packages:** install the training dependencies above and restart if imports remain stale.
-- **TPU probe fails:** do not run live Shikhi TPU training in that runtime; use a supported TorchTPU VM instead.
+- **TPU run fails:** compare the Kaggle runtime, model and precision with the maintainer-tested configuration; do not generalise a failed alternative configuration to all Kaggle TPU setups.
 - **Adapter already exists:** move or remove `.shikhi/trained_adapter` before another run.
 
 ## References
