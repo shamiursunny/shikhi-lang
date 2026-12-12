@@ -239,7 +239,9 @@ The development branch also accepts these options in a teach statement:
 - save_steps N: save Trainer checkpoints every N steps (default 200).
 - keep_checkpoints N: retain up to N checkpoints (default 3).
 - resume auto: resume from the latest complete checkpoint when one exists; use resume none to start without automatic recovery.
-- seed N: set the Trainer seed (default 42).\n- max_length N: truncate tokenised examples to N tokens (default 1024).\n- grad_accum N: accumulate gradients over N batches (default 1).
+- seed N: set the Trainer seed (default 42).
+- max_length N: truncate tokenised examples to N tokens (default 1024).
+- grad_accum N: accumulate gradients over N batches (default 1).
 
 Example: teach brain with trainset epochs 3 lora 16 bits 4 validation validset save_steps 200 keep_checkpoints 3 resume auto seed 42 max_length 1024 grad_accum 4
 
