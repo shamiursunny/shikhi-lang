@@ -176,6 +176,27 @@ class DataPreparation030Tests(unittest.TestCase):
                 os.environ.pop("LLAMA_CPP_DIR", None)
 
 
+
+    def test_quiz_can_save_a_json_evaluation_report(self):
+        _, args = shikhi.parse_statement('quiz brain on testset save "reports/final.json"')
+        self.assertEqual(args["report"], "reports/final.json")
+        st = shikhi.State()
+        st.model_id = "org/model"
+        st.datasets["testset"] = [{"instruction": "Q", "output": "A"}]
+        result = {"examples": 1, "exact_match": 1.0, "token_f1": 1.0}
+        with tempfile.TemporaryDirectory() as directory:
+            previous = os.getcwd()
+            os.chdir(directory)
+            try:
+                with patch.object(shikhi, "evaluate_dataset", return_value=result):
+                    shikhi.do_quiz(st, args)
+                import json
+                payload = json.loads(open("reports/final.json", encoding="utf-8").read())
+                self.assertEqual(payload["base_model"], "org/model")
+                self.assertEqual(payload["results"], result)
+            finally:
+                os.chdir(previous)
+
     def test_download_parser_and_plan_are_offline(self):
         _, args = shikhi.parse_statement('download "BanglaLLM/bangla-alpaca" split train named bangla limit 10000')
         self.assertEqual(args, {"dataset": "BanglaLLM/bangla-alpaca", "split": "train",
