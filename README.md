@@ -197,6 +197,20 @@ Dataset reports include row count, columns, empty-cell count, duplicate count an
 
 Development status: these commands are being introduced on the feature/shikhi-0.3.0-end-to-end branch. They are not yet part of the default main installation. The 0.3.0 development milestone is not a production release.
 
+### Reproducible training options (0.3.0 development branch)
+
+The development branch also accepts these options in a teach statement:
+
+- validation DATASET: evaluate on a separate validation dataset during training.
+- save_steps N: save Trainer checkpoints every N steps (default 200).
+- keep_checkpoints N: retain up to N checkpoints (default 3).
+- resume auto: resume from the latest complete checkpoint when one exists; use resume none to start without automatic recovery.
+- seed N: set the Trainer seed (default 42).
+
+Example: teach brain with trainset epochs 3 lora 16 bits 4 validation validset save_steps 200 keep_checkpoints 3 resume auto seed 42
+
+Checkpoint recovery is based on the Hugging Face Trainer checkpoint format. It does not guarantee recovery if the runtime storage is ephemeral or checkpoint files are incomplete. Store the .shikhi directory on persistent Kaggle output storage if you need it to survive a session reset. Checkpoint/configuration compatibility validation is still being developed.
+
 ## Example Shikhi program
 
 ```ai
