@@ -757,7 +757,7 @@ Run the single-node Kaggle test from the repository root:
 python tests/kaggle_ddp_production_qualification.py --launch-local
 ```
 
-The script also supports `--worker` mode for a separately orchestrated multi-node run. It is a diagnostic harness and may expose existing limitations in model placement, Trainer/Accelerate integration, or rank-safe artifact writing. A failure must be diagnosed before changing implementation code.
+The local launcher runs compileall, `pip check`, pytest and Shikhi syntax/plan checks. It also checks whether the optional `pip-audit` tool is available, but does not run a vulnerability scan. The harness supports `--worker` mode for a separately orchestrated multi-node run. Prepare shared files with `python tests/kaggle_ddp_production_qualification.py --prepare-multinode --workdir /shared/shikhi-ddp`, then launch one or more workers per host with `torchrun`. It is a diagnostic harness and may expose existing limitations in model placement, Trainer/Accelerate integration, or rank-safe artifact writing. A failure must be diagnosed before changing implementation code.
 
 ## C3. Multi-node boundary
 
