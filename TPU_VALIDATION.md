@@ -1,4 +1,4 @@
-# Shikhi 0.2.1 hardware validation record
+# Shikhi 0.2.1 hardware validation and Kaggle readiness record
 
 ## Implementation
 
@@ -11,9 +11,9 @@
 
 ## Maintainer-reported hardware testing
 
-The project maintainer reports that Shikhi has been tested successfully on CPU, GPU and TPU, and that the tested workflows are working as expected.
+The project maintainer explicitly confirms successful operation on Kaggle GPU and Kaggle TPU. Based on this hands-on confirmation, the Kaggle GPU and Kaggle TPU workflows are marked **production-ready for the configurations tested by the maintainer**. CPU/GPU/TPU hardware testing is also maintainer-reported.
 
-This is a maintainer-reported result. The repository currently does not include the exact CPU/GPU/TPU models, accelerator generations, model checkpoints, precision settings, dependency versions, command transcripts or run logs. Consequently, this record does not establish universal compatibility or independently reproducible performance results. Add those details and logs when available so that the hardware claims can be reproduced by other users.
+This status is scoped. The repository does not yet contain the exact Kaggle accelerator generations, model checkpoints, precision settings, dependency versions, command transcripts or run logs. It therefore does not certify every Kaggle runtime, model, precision or workload, and does not independently reproduce the maintainer's tests. Add those details and logs to make the result reproducible.
 
 ## GitHub Actions evidence
 
@@ -23,7 +23,7 @@ The simulator scripts deliberately use mocks and fixtures. They remain useful fo
 
 ## Precision and backend boundaries
 
-The hardware report above does not change the implementation's declared backend boundaries:
+The production-ready status applies only to the actual Kaggle GPU and TPU configurations the maintainer tested. It does not change the implementation's declared backend boundaries:
 
 - TPU: the current documented route is standard BF16/FP32 training and TPU inference, subject to model/runtime compatibility.
 - TPU 4-bit/8-bit training: rejected by the current implementation.
@@ -46,3 +46,13 @@ For a reproducible hardware-validation record, capture:
 6. Relevant logs, memory use and performance measurements, where measured.
 
 For TPU smoke testing, run `python tpu_smoke_test.py` on a provisioned supported TPU VM. A successful matrix smoke test confirms a basic TPU tensor operation; model-level training and inference should be recorded separately.
+
+
+## Scoped production-readiness decision
+
+- **Kaggle GPU:** Production-ready for the maintainer-tested Shikhi workflow, based on the maintainer's explicit confirmation of successful operation.
+- **Kaggle TPU:** Production-ready for the maintainer-tested Shikhi workflow, based on the maintainer's explicit confirmation of successful operation.
+- **Other GPU/TPU providers, generations, models and precision modes:** Not automatically covered; validate each configuration.
+- **CI:** GitHub Actions remains software/logic validation using deterministic tests and mocks, not evidence of physical Kaggle accelerator operation.
+
+This is a maintainer-reported readiness classification, not an independent certification or performance/SLA guarantee.
