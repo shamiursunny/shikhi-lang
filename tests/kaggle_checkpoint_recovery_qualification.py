@@ -121,11 +121,14 @@ def run_driver(mode: str) -> int:
 
     resume_result = None
     final_checkpoint = None
+    resume_evidence = []
     final_adapter = root / ".shikhi" / "trained_adapter"
     if interruption_observed:
         # A new torchrun invocation creates entirely new Python worker processes.
         resume_result = launch(root, mode, "resume", nproc)
         final_checkpoint = inspect_checkpoint(root)
+        for path in sorted((root / "evidence").glob("resume_rank_*.json")):
+            resume_evidence.append(json.loads(path.read_text(encoding="utf-8")))
 
     adapter_files = {
         name: (final_adapter / name).is_file()
@@ -137,6 +140,9 @@ def run_driver(mode: str) -> int:
         and resume_result.returncode == 0
         and final_checkpoint
         and final_checkpoint.get("global_step", 0) > checkpoint.get("global_step", 0)
+        and len(resume_evidence) == nproc
+        and all(item.get("training_completed") is True for item in resume_evidence)
+        and all(item.get("resume_from_checkpoint_argument") for item in resume_evidence)
         and all(adapter_files.values())
     )
     summary = {
@@ -149,6 +155,7 @@ def run_driver(mode: str) -> int:
         "interruption_worker_evidence": interrupt_evidence,
         "resume_process_exit_code": resume_result.returncode if resume_result else None,
         "checkpoint_after_resume": final_checkpoint,
+        "resume_worker_evidence": resume_evidence,
         "final_adapter_checks": adapter_files,
         "resume_and_final_artifact_pass": resume_pass,
         "production_ready": False,
@@ -223,7 +230,7 @@ def run_worker() -> int:
     TrainerClass.train = audited_train
     try:
         import shikhi
-        _, program = write_inputs(root)
+        program = root / "recovery.ai"
         os.chdir(root)
         shikhi.run(program.read_text(encoding="utf-8"))
         evidence["shikhi_run_completed"] = True
