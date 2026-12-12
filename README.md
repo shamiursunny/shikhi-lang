@@ -174,6 +174,14 @@ hardware performance. See the official
 [PyTorch TPU installation guide](https://docs.pytorch.org/get-started/additional-platforms/)
 and [Hugging Face TPU guide](https://huggingface.co/docs/transformers/main/google_tpu).
 
+### Hugging Face dataset downloads
+
+The development branch adds a native download statement:
+
+    download "BanglaLLM/bangla-alpaca" split train named bangla limit 10000
+
+It uses the optional Hugging Face datasets package, imports the selected split into Shikhi's in-memory dataset registry, and records the dataset identifier, split, imported row count and any licence value exposed by the dataset builder metadata. If metadata does not report a licence, Shikhi tells the user to review it manually. A reported licence is not a legal compatibility assessment. The command performs no network access in --plan or --check mode.
+
 ## Shikhi 0.3.0 development: dataset preparation
 
 The 0.3.0 development branch introduces standard-library dataset preparation commands while preserving the existing two-way divide form.
