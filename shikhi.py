@@ -590,6 +590,16 @@ def do_quiz(st, args):
         st.steps.append(("QUIZ", f'preview evaluation of "{data}" ({len(st.datasets[data])} rows); no model calls'))
         return
     st.eval_results = evaluate_dataset(st, data)
+    if args.get("report"):
+        target = _safe_output_path(args["report"], "evaluation report")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        payload = {
+            "shikhi_version": VERSION, "base_model": st.model_id, "dataset": data,
+            "results": st.eval_results,
+            "metric_note": "Exact match and whitespace-token F1 are task-dependent text-overlap metrics, not semantic quality scores.",
+        }
+        target.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+        st.steps.append(("REPORT", f"evaluation report saved to {target}"))
     st.steps.append(("QUIZ", f'evaluated {st.eval_results["examples"]} examples; exact match {st.eval_results["exact_match"]:.3f}; token F1 {st.eval_results["token_f1"]:.3f}'))
 
 
@@ -1207,6 +1217,10 @@ def parse_statement(line):
             args["data"] = sval(words[2])
         else:
             raise ShikhiError("quiz needs: quiz brain on dataset")
+        for i, word in enumerate(words[:-1]):
+            if word.lower() == "save":
+                args["report"] = sval(words[i + 1])
+                break
     elif kw == "publish":
         if len(words) < 2:
             raise ShikhiError("publish needs a brain argument")
