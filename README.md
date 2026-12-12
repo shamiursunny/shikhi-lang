@@ -203,6 +203,18 @@ For instruction/output datasets, the 0.3.0 development trainer uses a model's co
 
 This is a supervised fine-tuning path, not a guarantee that every custom chat template or model architecture is compatible. A real training run is still required to validate a specific model/tokenizer combination.
 
+### Model packaging and local deployment tools (0.3.0 development branch)
+
+The feature branch adds these model-lifecycle commands:
+
+- load "adapter_dir" base "org/model": load a previously saved PEFT adapter. Shikhi can infer the base model from its own adapter metadata.
+- merge brain to "merged_model": reload the base model in full precision, merge the adapter, and save a standalone Hugging Face model directory.
+- export brain format gguf precision f16 to "model.gguf": convert the merged model using an existing llama.cpp checkout.
+- quantize "model-f16.gguf" to q4_k_m "model-q4_k_m.gguf": run the locally built llama-quantize executable.
+- smoke_test brain: generate a short response to verify that the loaded model can run inference.
+
+GGUF conversion and quantisation require a local llama.cpp checkout. Set LLAMA_CPP_DIR to its directory; build llama.cpp with the options appropriate to the intended CPU/GPU environment. Shikhi does not clone, compile or install llama.cpp automatically. GGUF architecture support, quantisation type availability, memory requirements and runtime compatibility remain dependent on the upstream build and model. Export commands refuse to overwrite existing output paths.
+
 ### Reproducible training options (0.3.0 development branch)
 
 The development branch also accepts these options in a teach statement:
