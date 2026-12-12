@@ -1,4 +1,5 @@
 """Regression tests for the Shikhi 0.3.0 data-preparation milestone."""
+import datetime
 import os
 import tempfile
 import unittest
@@ -265,6 +266,15 @@ class DataPreparation030Tests(unittest.TestCase):
         shikhi.do_smoke_test(st, {})
         self.assertEqual([kind for kind, _ in st.steps],
                          ["LOAD", "MERGE", "EXPORT", "QUANTIZE", "SMOKE"])
+
+
+    def test_dataset_report_and_manifest_accept_datetime_fields(self):
+        rows = [{"instruction": "Q", "output": "A",
+                 "created_at": datetime.datetime(2026, 1, 1, tzinfo=datetime.timezone.utc)}]
+        report = shikhi.dataset_report(rows)
+        manifest = shikhi._experiment_manifest("org/model", {"data": "train"}, rows)
+        self.assertEqual(report["rows"], 1)
+        self.assertEqual(len(manifest["train_dataset_sha256"]), 64)
 
     def test_checkpoint_manifest_tracks_model_data_and_material_config(self):
         cfg = {"data": "train", "epochs": 2, "resume": "auto", "bits": 16}
