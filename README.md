@@ -2,7 +2,7 @@
 
 **Shikhi** is an experimental bilingual English/Bangla domain-specific language for describing AI data, fine-tuning, evaluation, inference and adapter publishing workflows. Shikhi programs use the `.ai` file extension.
 
-> **Validation status: Shikhi-level two-GPU DataParallel training verified; DDP and production readiness remain unqualified.** On 2026-12-12, Shikhi 0.3.0 completed a 39-step, three-epoch LoRA training run through its actual Hugging Face Trainer integration on two Kaggle Tesla T4 GPUs. Runtime instrumentation observed a `DataParallel` wrapper with `device_ids=[0, 1]`; both GPUs recorded nonzero peak CUDA allocation and sampled utilization. This verifies single-process, single-node DataParallel training for the tested environment. It does not verify DDP, checkpoint resume, robust model quality, or production operation. TPU validation is intentionally deferred and is not part of the current qualification campaign. Treat this release as an experimental technical preview, not a production-ready language/runtime.
+> **Validation status: Shikhi-level two-GPU DataParallel, single-node DDP, and single-GPU/two-GPU DDP checkpoint recovery verified; production readiness remains unqualified.** On 2026-12-12, Shikhi 0.3.0 completed a 39-step, three-epoch LoRA training run through its actual Hugging Face Trainer integration on two Kaggle Tesla T4 GPUs. Runtime instrumentation observed a `DataParallel` wrapper with `device_ids=[0, 1]`; both GPUs recorded nonzero peak CUDA allocation and sampled utilization. This verifies single-process, single-node DataParallel training for the tested environment. It does not verify DDP, checkpoint resume, robust model quality, or production operation. TPU validation is intentionally deferred and is not part of the current qualification campaign. Treat this release as an experimental technical preview, not a production-ready language/runtime.
 >
 > Shikhi 0.3.0's TPU implementation targets `torch_tpu` on a provisioned Google Cloud TPU VM; Kaggle's PyTorch/XLA runtime is different. GitHub Actions runs deterministic unit tests and mocked simulations; these are not physical-device tests.
 
@@ -17,8 +17,10 @@
 | GPU 0 participation in Shikhi run | Observed | 637.42 MB peak allocated; sampled utilization peak 60% |
 | GPU 1 participation in Shikhi run | Observed | 236.02 MB peak allocated; sampled utilization peak 60% |
 | Adapter artifact persistence | Passed | Adapter config, safetensors weights and Shikhi metadata present |
-| Single-node DDP | Pending | Next qualification test; not yet run |
-| Checkpoint resume / fresh-process recovery | Pending | Must be verified end to end |
+| Single-node DDP | **Passed** | Two Trainer workers, world size 2, separate Tesla T4 devices; 48 steps |
+| Single-GPU checkpoint recovery | **Passed** | New process resumed checkpoint-1 and completed at step 40 |
+| Two-GPU single-node DDP checkpoint recovery | **Passed** | Both ranks interrupted at step 1, resumed checkpoint-1, and completed at step 20 |
+| Fresh-process adapter reload and inference | Pending | Separate qualification gate |
 | Held-out model quality / generalization | Not established | Falling training loss alone is insufficient |
 | TPU training/inference | Deferred | Explicitly excluded from the current test campaign |
 
@@ -702,28 +704,21 @@ The adapter directory contained `adapter_config.json`, `adapter_model.safetensor
 
 **Conclusion:** Shikhi's tested Hugging Face Trainer integration used single-process DataParallel across both Tesla T4 devices. `world_size=1` is expected for DataParallel. This result does not demonstrate DDP or multi-node support, and the training loss does not establish useful held-out model quality.
 
-## Qualification status: single-node DDP passed, recovery testing next
+## Qualification status: single-node DDP and checkpoint recovery passed
 
 The 2026-12-12 Kaggle qualification run passed single-node, two-GPU DDP with direct evidence that both Hugging Face Trainer workers used `DistributedDataParallel`. Both ranks completed 48 steps, reported world size 2, used separate Tesla T4 devices, and produced valid adapter artifacts. The regression suite reported 67 passing tests.
 
-This confirms the tested two-GPU DDP path only. It does not certify production readiness or representative model quality. The synthetic held-out evaluation scored exact match 0.000 and token F1 0.020/0.032. Multi-node and TPU testing are explicitly excluded.
+A subsequent single-GPU recovery run passed: a new process resumed checkpoint-1 and completed at global step 40. The two-GPU DDP recovery run also passed: both ranks recorded the controlled interruption at global step 1, a separate two-worker torchrun invocation resumed checkpoint-1, and both ranks completed at global step 20. Trainer, optimizer and scheduler checkpoint files were present before and after recovery, and final adapter artifacts were present. These results qualify only the tested configurations. They do not certify production readiness or representative model quality. The synthetic held-out evaluation scored exact match 0.000 and token F1 0.020/0.032. Multi-node and TPU testing are explicitly excluded.
 
 See [the detailed qualification report](docs/qualification-status-2026-12-12.md) for rank evidence, environment warnings, limitations and the remaining qualification ledger.
 
-### Next test: checkpoint interruption and fresh-process recovery
+### Completed test: checkpoint interruption and fresh-process recovery
 
-The new harness `tests/kaggle_checkpoint_recovery_qualification.py` deliberately interrupts training after a checkpoint is saved, verifies Trainer, optimizer and scheduler state, then resumes in a separate `torchrun` process and checks final adapter artifacts.
+The harness `tests/kaggle_checkpoint_recovery_qualification.py` has passed in both modes. Single-GPU recovery resumed in a new process from checkpoint-1 and completed at global step 40. Two-GPU single-node DDP recovery recorded the planned interruption on both ranks at step 1, resumed in a separate two-worker torchrun invocation, and completed at step 20 on both ranks. Trainer, optimizer and scheduler checkpoint files and final adapter artifacts were verified.
 
-Run both modes from the repository root in Kaggle:
+The intentional interruption traceback is expected harness behavior. NCCL device inference, Transformers dtype deprecation, PEFT Conv1D adjustment, unauthenticated Hub access and default loss-selection warnings remain review items.
 
-```bash
-python tests/kaggle_checkpoint_recovery_qualification.py --mode single
-python tests/kaggle_checkpoint_recovery_qualification.py --mode ddp
-```
-
-Run the single-GPU mode first, then the two-GPU single-node DDP mode. Preserve the JSON summaries and each temporary workspace's `evidence/` directory. These tests are pending execution; committing the harness does not mean they have passed.
-
-**Production readiness remains NOT CERTIFIED.** Fresh-process adapter reload/inference, representative held-out quality, security and dependency vulnerability review, reproducibility, failure recovery and operational monitoring remain separate gates.
+**Production readiness remains NOT CERTIFIED.** Next gates: fresh-process adapter reload/inference, representative held-out quality, security and dependency vulnerability review, reproducibility, failure recovery and operational monitoring.
 
 Qualification scope constraints:
 - Keep changes on `docs/shikhi-result-50-ddp-production-qualification-2026-12-12`.
