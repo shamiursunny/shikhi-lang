@@ -43,27 +43,30 @@ The qualification dataset was synthetic and contained 80 examples (64 train, 8 v
 
 These warnings did not prevent the observed DDP run. They remain items for a later compatibility and security review.
 
-## Next qualification: checkpoint interruption and fresh-process resume
+## Checkpoint interruption and fresh-process resume: passed
 
-A new harness has been added:
+The harness `tests/kaggle_checkpoint_recovery_qualification.py` creates an isolated synthetic-data workspace, interrupts training after the first checkpoint save, verifies Trainer/optimizer/scheduler state, then starts a separate `torchrun` process to resume.
 
-`tests/kaggle_checkpoint_recovery_qualification.py`
+### Single-GPU recovery: passed
 
-It creates a disposable synthetic-data workspace, runs training until the first checkpoint is saved, deliberately interrupts the run, verifies checkpoint state files, and launches a second independent `torchrun` process to resume. It records per-rank resume arguments and final global steps and checks the final adapter artifacts.
+Kaggle execution of `python3 tests/kaggle_checkpoint_recovery_qualification.py --mode single` passed. A new one-worker process resumed from `checkpoint-1` and completed at global step 40. The checkpoint contained `trainer_state.json`, `optimizer.pt` and `scheduler.pt`; final adapter artifacts were present. The harness reported both interruption and resume checks as passed.
 
-Run the single-GPU resume qualification first:
+### Two-GPU single-node DDP recovery: passed
 
-```bash
-python tests/kaggle_checkpoint_recovery_qualification.py --mode single
-```
+Kaggle execution of `python3 tests/kaggle_checkpoint_recovery_qualification.py --mode ddp` passed on two Tesla T4 GPUs with Python 3.13.16, PyTorch 2.11.0+cu130 and CUDA 13.0.
 
-Then run the two-GPU single-node DDP resume qualification:
+- Interruption and resume launcher exit codes: 0.
+- Both interruption workers (rank 0 and rank 1) recorded `world_size=2`, `trainer_world_size=2`, and a controlled interruption at global step 1.
+- The pre-resume `checkpoint-1` contained `trainer_state.json`, `optimizer.pt` and `scheduler.pt`; recorded Trainer global step was 1.
+- A separate two-worker `torchrun` invocation resumed from `.shikhi/checkpoints/checkpoint-1`.
+- Both resume workers reported successful training completion, `world_size=2`, and final global step 20.
+- The post-resume `checkpoint-20` contained Trainer, optimizer and scheduler state; recorded global step was 20.
+- Final `adapter_config.json`, `adapter_model.safetensors` and `shikhi_model.json` were present.
+- Harness flags: `controlled_interruption_and_checkpoint_pass=true` and `resume_and_final_artifact_pass=true`.
 
-```bash
-python tests/kaggle_checkpoint_recovery_qualification.py --mode ddp
-```
+The intentional `ControlledInterruption` exception and its wrapped `ShikhiError` are expected test behavior. The harness recognised the interruption on both ranks and returned exit code 0. Warnings about inferred NCCL barrier device IDs, deprecated `torch_dtype`, PEFT Conv1D fan-in/fan-out adjustment, unauthenticated Hugging Face Hub requests and default causal-LM loss did not prevent this run. They remain compatibility/operational review items.
 
-Each mode uses a new temporary workspace and does not touch the existing Result 50 or DDP qualification artifacts. Preserve the printed JSON summary and the workspace's `evidence/` directory. Do not interpret a test harness being committed as a test having passed; both commands still require execution in Kaggle.
+These results qualify the tested single-GPU and single-node two-GPU checkpoint recovery paths only. They do not establish recovery on other hardware, quantisation modes, multi-node execution, TPU, model quality or production readiness. Preserve the Kaggle JSON summaries and temporary workspace evidence directories as run artifacts.
 
 ## Qualification ledger
 
@@ -73,8 +76,8 @@ Each mode uses a new temporary workspace and does not touch the existing Result 
 | Shikhi syntax and plan checks | Passed |
 | Two-GPU DataParallel | Passed in separate Result 50 run |
 | Single-node, two-GPU DDP | Passed with direct Trainer wrapper evidence |
-| Single-GPU checkpoint interruption/resume | Pending Kaggle execution |
-| Two-GPU DDP checkpoint interruption/resume | Pending Kaggle execution |
+| Single-GPU checkpoint interruption/resume | **Passed**; new process resumed checkpoint-1 and completed at step 40 |
+| Two-GPU DDP checkpoint interruption/resume | **Passed**; both ranks resumed checkpoint-1 and completed at step 20 |
 | Fresh-process adapter reload and inference | Pending |
 | Representative held-out quality/generalisation | Pending |
 | Dependency vulnerability scan and security review | Pending |
