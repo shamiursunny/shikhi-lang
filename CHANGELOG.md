@@ -1,0 +1,11 @@
+# Changelog
+
+## 0.3.0-dev1
+
+- Add English and Bangla clean / পরিষ্কার commands for empty-row removal, exact duplicate removal and maximum character-length filtering.
+- Add English and Bangla report / প্রতিবেদন commands for dataset quality summaries.
+- Make two-way dataset splits seeded and shuffled.
+- Add three-way train/validation/test splits with explicit reproducible seed.
+- Add standard-library regression tests for the new data-preparation behaviour.
+
+This is a development milestone, not a stable release. Model training, checkpoint recovery, chat-template training, evaluation improvements, merging, GGUF export and deployment remain future implementation stages.
