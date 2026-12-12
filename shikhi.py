@@ -203,7 +203,7 @@ def do_divide(st, args):
     """Create deterministic shuffled two-way or three-way dataset splits."""
     name = _safe_name(args["name"], "dataset name")
     destinations = [_safe_name(item, "dataset name") for item in (args["destinations"] if "destinations" in args else [args["left"], args["right"]])]
-    ratios = args.get("ratios", [args["pct"], 100 - args["pct"]])
+    ratios = args["ratios"] if "ratios" in args else [args["pct"], 100 - args["pct"]]
     seed = args.get("seed", 42)
     if name not in st.datasets:
         raise ShikhiError(f'unknown knowledge "{name}"')
