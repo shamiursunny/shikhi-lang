@@ -1176,17 +1176,20 @@ def real_train(st):
                         and torch.cuda.is_bf16_supported())
         use_fp16 = bool(torch.cuda.is_available() and not use_bf16
                         and cfg["bits"] in (4, 8, 16) and requested_device != "tpu")
+        steps_per_epoch = max(1, math.ceil(len(train_dataset) /
+                                              (cfg["batch"] * cfg["grad_accum"])))
+        effective_save_steps = min(cfg["save_steps"], steps_per_epoch) if valid_dataset is not None else cfg["save_steps"]
         training_kwargs = dict(
             output_dir=str(checkpoint_dir), num_train_epochs=cfg["epochs"],
             per_device_train_batch_size=cfg["batch"], learning_rate=cfg["lr"],
             fp16=use_fp16, bf16=use_bf16, logging_steps=10,
             gradient_accumulation_steps=cfg["grad_accum"],
-            save_strategy="steps", save_steps=cfg["save_steps"],
+            save_strategy="steps", save_steps=effective_save_steps,
             save_total_limit=cfg["keep_checkpoints"], report_to=[],
             remove_unused_columns=False, seed=cfg["seed"])
         if valid_dataset is not None:
             training_kwargs["eval_strategy"] = "steps"
-            training_kwargs["eval_steps"] = cfg["save_steps"]
+            training_kwargs["eval_steps"] = effective_save_steps
             training_kwargs["load_best_model_at_end"] = True
             training_kwargs["metric_for_best_model"] = "eval_loss"
             training_kwargs["greater_is_better"] = False
@@ -1237,7 +1240,7 @@ def real_train(st):
                     "dataset_sha256": __import__("hashlib").sha256(json.dumps(rows, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest(),
                     "python": sys.version, "torch": getattr(torch, "__version__", "unknown"),
                     "transformers": getattr(transformers_module, "__version__", "unknown"),
-                    "target_modules": target_modules, "training_metrics": training_metrics,
+                    "target_modules": target_modules, "effective_save_steps": effective_save_steps, "training_metrics": training_metrics,
                     "validation_metrics": validation_metrics,
                     "evaluation_note": "Exact match and token F1 are simple text-overlap metrics, not semantic quality scores."}
         (adapter_dir / "shikhi_model.json").write_text(json.dumps(metadata, indent=2), encoding="utf-8")
