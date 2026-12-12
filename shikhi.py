@@ -498,6 +498,24 @@ def _completion_data_collator(tokenizer, torch):
     return collate
 
 
+def _load_adapter_tokenizer(AutoTokenizer, adapter_dir, base_model_id):
+    """Load adapter-local tokenizer files, falling back to the adapter's base model.
+
+    PEFT adapter exports are not required to contain tokenizer assets. In that
+    case, the base model is the authoritative tokenizer source.
+    """
+    try:
+        return AutoTokenizer.from_pretrained(adapter_dir)
+    except Exception:
+        try:
+            return AutoTokenizer.from_pretrained(base_model_id)
+        except Exception as base_error:
+            raise ShikhiError(
+                f"could not load tokenizer from adapter '{adapter_dir}' or base model "
+                f"'{base_model_id}': {base_error}"
+            ) from base_error
+
+
 def _load_runtime(st):
     if st.runtime_model is not None and st.runtime_tokenizer is not None:
         return st.runtime_model, st.runtime_tokenizer
@@ -511,7 +529,7 @@ def _load_runtime(st):
     except ImportError as exc:
         raise ShikhiError(f"inference dependencies are missing: {exc}; install torch, transformers and peft") from exc
     try:
-        tokenizer = AutoTokenizer.from_pretrained(st.adapter_dir)
+        tokenizer = _load_adapter_tokenizer(AutoTokenizer, st.adapter_dir, st.model_id)
         if tokenizer.pad_token is None:
             tokenizer.pad_token = tokenizer.eos_token
         requested_device = (st.teach_cfg or {}).get("device", "auto")
@@ -692,7 +710,7 @@ def do_merge(st, args):
         if not callable(merge_method):
             raise ShikhiError("the loaded PEFT model does not support merge_and_unload for this adapter method")
         merged = merge_method()
-        tokenizer = AutoTokenizer.from_pretrained(st.adapter_dir)
+        tokenizer = _load_adapter_tokenizer(AutoTokenizer, st.adapter_dir, st.model_id)
         target.mkdir(parents=True, exist_ok=False)
         merged.save_pretrained(target)
         tokenizer.save_pretrained(target)

@@ -180,6 +180,40 @@ class Stage2Tests(unittest.TestCase):
         os.chdir(self.cwd)
         self.tmp.cleanup()
 
+    def test_adapter_tokenizer_falls_back_to_base_model(self):
+        calls = []
+        expected = object()
+        class FakeAutoTokenizer:
+            @classmethod
+            def from_pretrained(cls, source):
+                calls.append(source)
+                if source == "adapter":
+                    raise OSError("adapter has no tokenizer files")
+                return expected
+        result = shikhi._load_adapter_tokenizer(FakeAutoTokenizer, "adapter", "org/base")
+        self.assertIs(result, expected)
+        self.assertEqual(calls, ["adapter", "org/base"])
+
+    def test_adapter_tokenizer_prefers_adapter_assets(self):
+        expected = object()
+        calls = []
+        class FakeAutoTokenizer:
+            @classmethod
+            def from_pretrained(cls, source):
+                calls.append(source)
+                return expected
+        result = shikhi._load_adapter_tokenizer(FakeAutoTokenizer, "adapter", "org/base")
+        self.assertIs(result, expected)
+        self.assertEqual(calls, ["adapter"])
+
+    def test_adapter_tokenizer_reports_failure_when_both_sources_fail(self):
+        class FakeAutoTokenizer:
+            @classmethod
+            def from_pretrained(cls, source):
+                raise OSError("not available: " + source)
+        with self.assertRaisesRegex(shikhi.ShikhiError, "adapter.*base model"):
+            shikhi._load_adapter_tokenizer(FakeAutoTokenizer, "adapter", "org/base")
+
     def _state_with_adapter(self):
         st = shikhi.State()
         st.model_id = "org/test-model"
