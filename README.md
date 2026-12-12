@@ -702,27 +702,31 @@ The adapter directory contained `adapter_config.json`, `adapter_model.safetensor
 
 **Conclusion:** Shikhi's tested Hugging Face Trainer integration used single-process DataParallel across both Tesla T4 devices. `world_size=1` is expected for DataParallel. This result does not demonstrate DDP or multi-node support, and the training loss does not establish useful held-out model quality.
 
-## Next qualification: DDP and production-readiness audit
+## Qualification status: single-node DDP passed, recovery testing next
 
-The next test script is `tests/kaggle_ddp_production_qualification.py`. It is designed to:
+The 2026-12-12 Kaggle qualification run passed single-node, two-GPU DDP with direct evidence that both Hugging Face Trainer workers used `DistributedDataParallel`. Both ranks completed 48 steps, reported world size 2, used separate Tesla T4 devices, and produced valid adapter artifacts. The regression suite reported 67 passing tests.
 
-- launch Shikhi under `torchrun` with two local worker processes;
-- record rank, local rank, world size, process-group state and the actual Trainer wrapper;
-- verify whether each worker enters DDP and whether the training run and adapter artifacts complete;
-- run compile, dependency-consistency, pytest, Shikhi syntax and plan checks after training;
-- emit per-rank JSON evidence and a conservative production-readiness gate report;
-- keep the qualification scope limited to one host with multiple local GPUs.
+This confirms the tested two-GPU DDP path only. It does not certify production readiness or representative model quality. The synthetic held-out evaluation scored exact match 0.000 and token F1 0.020/0.032. Multi-node and TPU testing are explicitly excluded.
 
-Run from the repository root:
+See [the detailed qualification report](docs/qualification-status-2026-12-12.md) for rank evidence, environment warnings, limitations and the remaining qualification ledger.
+
+### Next test: checkpoint interruption and fresh-process recovery
+
+The new harness `tests/kaggle_checkpoint_recovery_qualification.py` deliberately interrupts training after a checkpoint is saved, verifies Trainer, optimizer and scheduler state, then resumes in a separate `torchrun` process and checks final adapter artifacts.
+
+Run both modes from the repository root in Kaggle:
 
 ```bash
-python tests/kaggle_ddp_production_qualification.py --launch-local
+python tests/kaggle_checkpoint_recovery_qualification.py --mode single
+python tests/kaggle_checkpoint_recovery_qualification.py --mode ddp
 ```
 
-The local launcher also runs compileall, `pip check`, pytest, and Shikhi syntax/plan checks. A failure in these baseline checks prevents an overall qualification pass. The optional `pip-audit` availability check does not itself scan for vulnerabilities.
+Run the single-GPU mode first, then the two-GPU single-node DDP mode. Preserve the JSON summaries and each temporary workspace's `evidence/` directory. These tests are pending execution; committing the harness does not mean they have passed.
 
-Multi-node execution is intentionally not tested or required. The DDP test uses multiple local GPU worker processes on one Kaggle host.
+**Production readiness remains NOT CERTIFIED.** Fresh-process adapter reload/inference, representative held-out quality, security and dependency vulnerability review, reproducibility, failure recovery and operational monitoring remain separate gates.
 
-TPU and multi-node execution are intentionally excluded from this qualification campaign. Neither is claimed as validated.
-
-**Production gate:** The harness also runs local compile, `pip check`, pytest, Shikhi syntax and plan checks. These are baseline checks, not a complete security or production audit. A passing DDP run is one required engineering milestone, not production certification. Model-quality/generalization, fresh-process checkpoint resume, reproducibility, dependency compatibility, security, regression, failure recovery and operational testing remain independent gates.
+Qualification scope constraints:
+- Keep changes on `docs/shikhi-result-50-ddp-production-qualification-2026-12-12`.
+- Do not modify or merge into remote `main`.
+- Do not add multi-node or TPU testing to this campaign.
+- Do not alter the passing DDP implementation without a specific failing test and a minimal evidence-backed fix.
