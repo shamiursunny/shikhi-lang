@@ -13,10 +13,11 @@ import re
 import sys
 import shutil
 import math
+import random
 from pathlib import Path
 from typing import Any
 
-VERSION = "0.2.1"
+VERSION = "0.3.0-dev1"
 AUTHOR = "Shamiur Rashid Sunny"
 
 
@@ -31,6 +32,7 @@ ALIASES = {
     "publish": {"publish", "প্রকাশ"}, "talk": {"talk", "কথা"},
     "show": {"show", "দেখাও"}, "help": {"help", "সাহায্য"},
     "agent": {"agent", "সহকারী"}, "lowbit": {"lowbit", "লোবিট"},
+    "clean": {"clean", "পরিষ্কার"}, "report": {"report", "প্রতিবেদন"},
 }
 WORD_ALIASES = {
     "named": {"named", "নাম"}, "with": {"with", "সাথে"},
@@ -62,6 +64,7 @@ class State:
         self.runtime_tokenizer = None
         self.lowbit_config = None
         self.eval_results = None
+        self.experiment = {"seed": 42, "cleaning": [], "dataset_reports": {}, "splits": {}}
         self.steps = []
         self.vars = {}
         self.dry_run = False
@@ -197,25 +200,92 @@ def do_knowledge(st, args):
 
 
 def do_divide(st, args):
+    """Create deterministic shuffled two-way or three-way dataset splits."""
     name = _safe_name(args["name"], "dataset name")
-    left, right = _safe_name(args["left"], "dataset name"), _safe_name(args["right"], "dataset name")
-    pct = args["pct"]
-    if not isinstance(pct, int) or not 1 <= pct <= 99:
-        raise ShikhiError("split percentage must be an integer from 1 to 99")
-    if left == right or name in (left, right):
-        raise ShikhiError("source, training and testing dataset names must be different")
+    destinations = [_safe_name(item, "dataset name") for item in args.get("destinations", [args["left"], args["right"]])]
+    ratios = args.get("ratios", [args["pct"], 100 - args["pct"]])
+    seed = args.get("seed", 42)
     if name not in st.datasets:
         raise ShikhiError(f'unknown knowledge "{name}"')
-    if left in st.datasets or right in st.datasets:
-        raise ShikhiError("a destination dataset already exists; choose unused names")
+    if len(destinations) not in (2, 3) or len(set(destinations)) != len(destinations):
+        raise ShikhiError("divide requires two or three unique destination names")
+    if name in destinations or any(item in st.datasets for item in destinations):
+        raise ShikhiError("source and destination names must be different and destinations unused")
+    if len(ratios) != len(destinations) or any(not isinstance(x, int) or x <= 0 for x in ratios) or sum(ratios) != 100:
+        raise ShikhiError("split percentages must be positive integers adding to 100")
+    rows = list(st.datasets[name])
+    if len(rows) < len(destinations):
+        raise ShikhiError(f"at least {len(destinations)} rows are required for this split")
+    random.Random(seed).shuffle(rows)
+    raw_counts = [len(rows) * ratio / 100 for ratio in ratios]
+    counts = [int(value) for value in raw_counts]
+    remainder = len(rows) - sum(counts)
+    for index in sorted(range(len(counts)), key=lambda i: raw_counts[i] - counts[i], reverse=True)[:remainder]:
+        counts[index] += 1
+    for index, count in enumerate(counts):
+        if count == 0:
+            donor = max(range(len(counts)), key=lambda i: counts[i])
+            if counts[donor] <= 1:
+                raise ShikhiError("not enough rows to populate every split")
+            counts[donor] -= 1
+            counts[index] += 1
+    offset = 0
+    for destination, count in zip(destinations, counts):
+        st.datasets[destination] = rows[offset:offset + count]
+        offset += count
+    st.experiment["seed"] = seed
+    st.experiment["splits"][name] = dict(zip(destinations, counts))
+    st.steps.append(("SPLIT", f'"{name}" shuffled with seed {seed}: ' + " / ".join(f"{key}={value}" for key, value in zip(destinations, counts))))
+
+
+def do_clean(st, args):
+    name = _safe_name(args["name"], "dataset name")
+    if name not in st.datasets:
+        raise ShikhiError(f'unknown knowledge "{name}"')
     rows = st.datasets[name]
-    if len(rows) < 2:
-        raise ShikhiError("at least two rows are required for a train/test split")
-    cut = round(len(rows) * pct / 100)
-    cut = min(max(cut, 1), len(rows) - 1)
-    st.datasets[left], st.datasets[right] = rows[:cut], rows[cut:]
-    del st.datasets[name]
-    st.steps.append(("SPLIT", f'"{name}" divided: {cut} for training / {len(rows)-cut} for testing'))
+    operation = args["operation"]
+    before = len(rows)
+    if operation == "remove_empty":
+        rows = [row for row in rows if any(str(value).strip() for value in row.values())]
+    elif operation == "remove_duplicates":
+        seen, unique = set(), []
+        for row in rows:
+            marker = json.dumps(row, ensure_ascii=False, sort_keys=True)
+            if marker not in seen:
+                seen.add(marker)
+                unique.append(row)
+        rows = unique
+    elif operation == "max_chars":
+        limit = args["limit"]
+        if not isinstance(limit, int) or limit < 1:
+            raise ShikhiError("max_chars requires a positive integer")
+        rows = [row for row in rows if sum(len(str(value)) for value in row.values()) <= limit]
+    else:
+        raise ShikhiError(f"unsupported cleaning operation: {operation}")
+    st.datasets[name] = rows
+    removed = before - len(rows)
+    st.experiment["cleaning"].append({"dataset": name, "operation": operation, "removed": removed})
+    st.steps.append(("CLEAN", f'"{name}": {operation}; removed {removed}, remaining {len(rows)}'))
+
+
+def dataset_report(rows):
+    columns = sorted({key for row in rows for key in row}) if rows else []
+    fingerprints = [json.dumps(row, ensure_ascii=False, sort_keys=True) for row in rows]
+    return {
+        "rows": len(rows), "columns": columns,
+        "empty_cells": sum(1 for row in rows for value in row.values() if not str(value).strip()),
+        "duplicates": len(fingerprints) - len(set(fingerprints)),
+        "characters": sum(len(str(value)) for row in rows for value in row.values()),
+    }
+
+
+def do_report(st, args):
+    name = _safe_name(args["name"], "dataset name")
+    if name not in st.datasets:
+        raise ShikhiError(f'unknown knowledge "{name}"')
+    report = dataset_report(st.datasets[name])
+    st.experiment["dataset_reports"][name] = report
+    st.steps.append(("REPORT", f'"{name}": {json.dumps(report, ensure_ascii=False)}'))
 
 
 def do_brain(st, args):
@@ -504,7 +574,9 @@ def do_help(st, args):
     st.steps.append(("HELP", """SHIKHI — bilingual commands:
   mission / লক্ষ্য       set project goal
   knowledge / তথ্য      load CSV, TSV, TXT, MD or JSON data
-  divide / ভাগ          split data: divide d 90/10 into train, test
+  divide / ভাগ          shuffled split: divide d 80/10/10 into train, valid, test seed 42
+  clean / পরিষ্কার      remove empty rows, duplicates or overlong records
+  report / প্রতিবেদন    inspect dataset quality and statistics
   brain / মস্তিষ্ক      choose base model
   lowbit / লোবিট       configure 1.58-bit BitNet or 2-bit GGUF inference
   teach / শেখাও         configure fine-tuning
@@ -582,6 +654,7 @@ def do_agent(st, args):
 
 HANDLERS = {"mission": do_mission, "knowledge": do_knowledge, "divide": do_divide,
             "brain": do_brain, "teach": do_teach, "quiz": do_quiz,
+            "clean": do_clean, "report": do_report,
             "publish": do_publish, "talk": do_talk, "show": do_show,
             "help": do_help, "agent": do_agent, "lowbit": configure_lowbit}
 
@@ -660,17 +733,34 @@ def parse_statement(line):
                 break
     elif kw == "divide":
         if len(words) < 5:
-            raise ShikhiError("divide needs: divide source 90/10 into train, test")
-        match = re.fullmatch(r"(\d{1,3})/(\d{1,3})", words[2])
-        if not match or int(match.group(1)) + int(match.group(2)) != 100:
-            raise ShikhiError("split ratio must be two positive percentages adding to 100")
+            raise ShikhiError("divide needs: divide source 80/10/10 into train, valid, test seed 42")
+        ratio_token = words[2]
         if walias(words[3]) != "into":
             raise ShikhiError('divide needs the word "into" or "মধ্যে"')
-        names = " ".join(words[4:]).split(",")
-        if len(names) != 2:
-            raise ShikhiError("divide needs exactly two destination names separated by a comma")
-        args.update(name=sval(words[1]), pct=int(match.group(1)),
-                    left=sval(names[0].strip()), right=sval(names[1].strip()))
+        ratio_parts = ratio_token.split("/")
+        if len(ratio_parts) not in (2, 3):
+            raise ShikhiError("divide supports two-way or three-way percentage splits")
+        try:
+            ratios = [int(part) for part in ratio_parts]
+        except ValueError as exc:
+            raise ShikhiError("split ratios must be integers") from exc
+        if any(part <= 0 for part in ratios) or sum(ratios) != 100:
+            raise ShikhiError("split percentages must be positive and add to 100")
+        tail = words[4:]
+        seed = 42
+        if "seed" in [item.lower() for item in tail]:
+            seed_index = [item.lower() for item in tail].index("seed")
+            try:
+                seed = int(tail[seed_index + 1])
+            except (IndexError, ValueError) as exc:
+                raise ShikhiError("seed must be followed by an integer") from exc
+            tail = tail[:seed_index]
+        names = " ".join(tail).split(",")
+        if len(names) != len(ratios):
+            raise ShikhiError(f"this split requires exactly {len(ratios)} destination names")
+        destinations = [sval(item.strip()) for item in names]
+        args.update(name=sval(words[1]), pct=ratios[0], left=destinations[0],
+                    right=destinations[1], ratios=ratios, destinations=destinations, seed=seed)
     elif kw == "brain":
         args["model"] = join_quoted(words, 1)
     elif kw == "teach":
@@ -718,6 +808,22 @@ def parse_statement(line):
         if missing:
             raise ShikhiError(f'lowbit is missing options: {", ".join(sorted(missing))}')
         args.update(options)
+    elif kw == "clean":
+        if len(words) < 3:
+            raise ShikhiError("clean needs: clean dataset remove_empty | remove_duplicates | max_chars N")
+        operation = words[2].lower()
+        if operation not in ("remove_empty", "remove_duplicates", "max_chars"):
+            raise ShikhiError("clean operation must be remove_empty, remove_duplicates or max_chars")
+        args.update(name=sval(words[1]), operation=operation)
+        if operation == "max_chars":
+            try:
+                args["limit"] = int(words[3])
+            except (IndexError, ValueError) as exc:
+                raise ShikhiError("max_chars needs a positive integer") from exc
+    elif kw == "report":
+        if len(words) != 2:
+            raise ShikhiError("report needs exactly one dataset name")
+        args["name"] = sval(words[1])
     elif kw == "quiz":
         if len(words) >= 4 and keyword(words[1]) == "brain" and walias(words[2]) == "on":
             args["data"] = sval(words[3])
