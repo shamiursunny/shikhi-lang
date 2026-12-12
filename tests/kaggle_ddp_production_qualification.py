@@ -5,11 +5,6 @@ Shikhi DDP and production-readiness qualification harness.
 Single-node Kaggle:
     python tests/kaggle_ddp_production_qualification.py --launch-local
 
-Multi-node:
-    Set SHIKHI_DDP_WORKDIR, SHIKHI_DDP_PROGRAM and
-    SHIKHI_DDP_EVIDENCE_DIR to paths accessible to every host, then run
-    --worker under torchrun on each host. See README for launch details.
-
 This is a diagnostic test, not a production certification tool.
 TPU is intentionally excluded.
 """
@@ -250,12 +245,11 @@ def run_local_launcher(workdir_arg: str | None) -> int:
         "artifacts_valid": artifacts_valid,
         "baseline_checks": baseline_checks,
         "baseline_checks_pass": baseline_checks["baseline_checks_pass"],
-        "multi_node_tested": False,
         "tpu_tested": False,
         "production_ready": False,
         "production_readiness": "NOT CERTIFIED",
+        "qualification_scope": "single-node multi-GPU only; multi-node and TPU excluded",
         "production_gate_blockers": [
-            "True multi-node run on at least two hosts is not included in a Kaggle single-node run.",
             "Checkpoint resume and fresh-process recovery remain separate tests.",
             "Representative held-out quality/generalization review is required.",
             "Security review and a dependency vulnerability scan are required.",
@@ -274,39 +268,9 @@ def run_local_launcher(workdir_arg: str | None) -> int:
     print(json.dumps(summary, indent=2, default=str))
     print("=" * 72)
 
-    print("\nTRUE MULTI-NODE TEMPLATE")
-    print("Run on both hosts with the same shared paths:")
-    print("export SHIKHI_DDP_WORKDIR=/shared/shikhi-ddp")
-    print("export SHIKHI_DDP_PROGRAM=/shared/shikhi-ddp/qualification.ai")
-    print("export SHIKHI_DDP_EVIDENCE_DIR=/shared/shikhi-ddp/evidence")
-    print("torchrun --nnodes=2 --nproc_per_node=1 \\")
-    print("  --node_rank=$NODE_RANK --master_addr=$MASTER_ADDR \\")
-    print("  --master_port=29500 tests/kaggle_ddp_production_qualification.py --worker")
-    print("Use NODE_RANK=0 on host 0 and NODE_RANK=1 on host 1.")
-    print("Both hosts need compatible environments and access to the shared paths.")
+    print("\nScope: single-node, multi-GPU DDP only. Multi-node and TPU are excluded.")
 
     return 0 if (summary["single_node_ddp_pass"] and artifacts_valid and baseline_checks["baseline_checks_pass"]) else 1
-
-
-def prepare_multinode(workdir_arg: str | None) -> int:
-    if not workdir_arg:
-        print("--prepare-multinode requires --workdir on shared storage.")
-        return 2
-    root = Path(workdir_arg).expanduser().resolve()
-    root.mkdir(parents=True, exist_ok=True)
-    evidence_dir = root / "evidence"
-    evidence_dir.mkdir(parents=True, exist_ok=True)
-    dataset = root / "qualification.csv"
-    program = root / "qualification.ai"
-    write_synthetic_dataset(dataset)
-    write_program(dataset, program)
-    print("Prepared shared multi-node workspace:", root)
-    print("SHIKHI_DDP_WORKDIR=", root)
-    print("SHIKHI_DDP_PROGRAM=", program)
-    print("SHIKHI_DDP_EVIDENCE_DIR=", evidence_dir)
-    print("Make these exact paths available on every host.")
-    print("Remove stale rank_*.json files from evidence/ before a new cluster run.")
-    return 0
 
 
 def run_worker() -> int:
@@ -422,14 +386,11 @@ def main() -> int:
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument("--launch-local", action="store_true")
     group.add_argument("--worker", action="store_true")
-    group.add_argument("--prepare-multinode", action="store_true")
     parser.add_argument("--workdir", default=None)
     args = parser.parse_args()
 
     if args.worker:
         return run_worker()
-    if args.prepare_multinode:
-        return prepare_multinode(args.workdir)
     return run_local_launcher(args.workdir)
 
 
