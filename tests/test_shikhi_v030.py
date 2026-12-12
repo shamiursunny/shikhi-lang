@@ -50,7 +50,8 @@ class DataPreparation030Tests(unittest.TestCase):
         st.datasets["data"] = [
             {"instruction": "Q", "output": "A"},
             {"instruction": "Q", "output": "A"},
-            {"instruction": "Q2", "output": ""},\n            {"instruction": None, "output": None},
+            {"instruction": "Q2", "output": ""},
+            {"instruction": None, "output": None},
         ]
         shikhi.do_clean(st, {"name": "data", "operation": "remove_duplicates"})
         self.assertEqual(len(st.datasets["data"]), 2)
