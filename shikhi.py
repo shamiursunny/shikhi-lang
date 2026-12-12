@@ -14,6 +14,7 @@ import sys
 import shutil
 import math
 import random
+import hashlib
 from pathlib import Path
 from typing import Any
 
@@ -1066,6 +1067,20 @@ def _require_tpu(torch):
         ) from exc
 
 
+def _experiment_manifest(model_id, cfg, train_rows, validation_rows=None):
+    """Fingerprint the model, datasets and material training settings for safe resume."""
+    stable_cfg = {key: value for key, value in cfg.items() if key != "resume"}
+    def fingerprint(rows):
+        payload = json.dumps(rows, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+        return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+    return {
+        "model_id": model_id,
+        "config": stable_cfg,
+        "train_dataset_sha256": fingerprint(train_rows),
+        "validation_dataset_sha256": fingerprint(validation_rows) if validation_rows else None,
+    }
+
+
 def real_train(st):
     """Run optional Hugging Face LoRA fine-tuning; all ML imports are lazy."""
     try:
@@ -1131,6 +1146,23 @@ def real_train(st):
         if len(train_dataset) == 0:
             raise ShikhiError("tokenisation produced no training examples")
         checkpoint_dir.mkdir(parents=True, exist_ok=True)
+        manifest_path = checkpoint_dir / "run_manifest.json"
+        manifest = _experiment_manifest(st.model_id, cfg, rows,
+                                         st.datasets.get(cfg.get("validation")) if cfg.get("validation") else None)
+        complete_checkpoints = [item for item in checkpoint_dir.glob("checkpoint-*")
+                                if item.is_dir() and (item / "trainer_state.json").is_file()]
+        if manifest_path.is_file():
+            try:
+                previous_manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError) as exc:
+                raise ShikhiError(f"checkpoint manifest is unreadable: {exc}") from exc
+            if previous_manifest != manifest and complete_checkpoints:
+                raise ShikhiError("checkpoint workspace belongs to a different model, dataset or training configuration; move .shikhi/checkpoints to a new workspace before starting")
+        elif complete_checkpoints and cfg["resume"] == "auto":
+            raise ShikhiError("cannot safely auto-resume checkpoints without a Shikhi run manifest; move the old checkpoint directory or use a fresh workspace")
+        if complete_checkpoints and cfg["resume"] == "none":
+            raise ShikhiError("checkpoint files already exist; move .shikhi/checkpoints to a fresh workspace before using resume none")
+        manifest_path.write_text(json.dumps(manifest, indent=2, ensure_ascii=False), encoding="utf-8")
         valid_dataset = None
         validation_name = cfg.get("validation")
         if validation_name:
