@@ -718,6 +718,8 @@ Run from the repository root:
 python tests/kaggle_ddp_production_qualification.py --launch-local
 ```
 
+The local launcher also runs compileall, `pip check`, pytest, and Shikhi syntax/plan checks. A failure in these baseline checks prevents an overall qualification pass. The optional `pip-audit` availability check does not itself scan for vulnerabilities.
+
 For multi-node execution, prepare the same dataset/program and evidence directory on shared storage, then run the script's `--worker` mode under `torchrun` on every host with consistent `MASTER_ADDR`, `MASTER_PORT`, `NNODES`, `NODE_RANK` and `NPROC_PER_NODE` values. The script prints the required invocation pattern. Do not mark multi-node support verified until both hosts complete and rank evidence is collected from each.
 
 TPU is intentionally excluded from this qualification campaign. Its status remains deferred/unverified, not passed.
