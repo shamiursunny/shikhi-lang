@@ -20,8 +20,8 @@
 | Single-node DDP | **Passed** | Two Trainer workers, world size 2, separate Tesla T4 devices; 48 steps |
 | Single-GPU checkpoint recovery | **Passed** | New process resumed checkpoint-1 and completed at step 40 |
 | Two-GPU single-node DDP checkpoint recovery | **Passed** | Both ranks interrupted at step 1, resumed checkpoint-1, and completed at step 20 |
-| Fresh-process adapter reload and inference | Pending | Separate qualification gate |
-| Held-out model quality / generalization | Not established | Falling training loss alone is insufficient |
+| Fresh-process adapter reload and inference | **Passed technically** | Separate process loaded adapter and generated text; response quality remains poor |
+| Held-out model quality / generalization | Not established | Recovery fixture is synthetic, has 40 examples and no validation split |
 | TPU training/inference | Deferred | Explicitly excluded from the current test campaign |
 
 ## Production-readiness statement
@@ -718,10 +718,25 @@ The harness `tests/kaggle_checkpoint_recovery_qualification.py` has passed in bo
 
 The intentional interruption traceback is expected harness behavior. NCCL device inference, Transformers dtype deprecation, PEFT Conv1D adjustment, unauthenticated Hub access and default loss-selection warnings remain review items.
 
-**Production readiness remains NOT CERTIFIED.** Next gates: fresh-process adapter reload/inference, representative held-out quality, security and dependency vulnerability review, reproducibility, failure recovery and operational monitoring.
+**Production readiness remains NOT CERTIFIED.** Fresh-process adapter reload, Tesla T4 GPU inference and DistilGPT2 fallback SFT tokenization/masking have passed technically. The synthetic recovery dataset produced poor inference and is not a quality benchmark. Remaining gates: representative held-out quality, security and dependency vulnerability review, reproducibility, failure recovery and operational monitoring.
 
 Qualification scope constraints:
 - Keep changes on `docs/shikhi-result-50-ddp-production-qualification-2026-12-12`.
 - Do not modify or merge into remote `main`.
 - Do not add multi-node or TPU testing to this campaign.
 - Do not alter the passing DDP implementation without a specific failing test and a minimal evidence-backed fix.
+
+
+## Latest qualification update: adapter reload, GPU inference and SFT preprocessing (2026-12-12)
+
+The latest Kaggle qualification work adds these results:
+
+- **Fresh-process adapter reload:** passed technically. A separate Python process loaded the DistilGPT2 base model, tokenizer and saved LoRA adapter, then generated text with exit code 0.
+- **Tesla T4 GPU inference:** passed technically. The model ran on `cuda:0`; generation completed and reported 168.56 MB CUDA memory allocated.
+- **SFT preprocessing:** passed for the DistilGPT2 non-chat-template path. Source inspection found matching instruction/response prompt formats in training and inference. A deterministic two-example test verified prompt-label masking, completion supervision, EOS inclusion and input/label alignment.
+- **Quality limitation:** generated text was poor and unrelated to the requested instruction. The adapter was trained on 40 artificial recovery examples with repeated fixed outputs and zero validation examples. This dataset qualifies infrastructure only, not language quality.
+- **Environment note:** the fresh-session LoRA injection initially encountered an incompatible, unused TorchAO 0.10.0 package alongside PEFT 0.21.2. Removing TorchAO without changing the core training stack resolved that environment-specific blocker.
+
+The detailed evidence, exact metadata, limitations and updated ledger are in [the qualification report](docs/qualification-status-2026-12-12.md).
+
+**Production readiness remains NOT CERTIFIED.** The next phase is representative real-data evaluation with deterministic train/validation/test splits and a base-model versus fine-tuned comparison. Security/dependency review and operational qualification also remain open.
