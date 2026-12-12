@@ -58,14 +58,44 @@ class ParserTests(unittest.TestCase):
     def test_tpu_probe_executes_and_materialises(self):
         class FakeTensor:
             shape = (2, 2)
+            device = "tpu:0"
             def __matmul__(self, other): return self
             def cpu(self): return self
+            def __eq__(self, other): return True
         class FakeTPUTorch:
             @staticmethod
             def ones(*args, **kwargs):
                 if kwargs.get("device") != "tpu": raise AssertionError("wrong device")
                 return FakeTensor()
-        shikhi._require_tpu(FakeTPUTorch)
+            @staticmethod
+            def all(value): return value
+        self.assertEqual(shikhi._require_tpu(FakeTPUTorch), "tpu:0")
+
+    def test_tpu_probe_rejects_wrong_result(self):
+        class FakeTensor:
+            shape = (2, 2)
+            device = "tpu:0"
+            def __matmul__(self, other): return self
+            def cpu(self): return self
+            def __eq__(self, other): return False
+        class FakeTPUTorch:
+            @staticmethod
+            def ones(*args, **kwargs): return FakeTensor()
+            @staticmethod
+            def all(value): return value
+        with self.assertRaisesRegex(shikhi.ShikhiError, "incorrect matrix result"):
+            shikhi._require_tpu(FakeTPUTorch)
+
+    def test_trainer_device_guard_accepts_tpu(self):
+        device = type("Device", (), {"type": "tpu", "__str__": lambda self: "tpu:0"})()
+        args = type("Args", (), {"device": device})()
+        self.assertEqual(shikhi._require_trainer_tpu_device(args), "tpu:0")
+
+    def test_trainer_device_guard_rejects_cpu_fallback(self):
+        device = type("Device", (), {"type": "cpu", "__str__": lambda self: "cpu"})()
+        args = type("Args", (), {"device": device})()
+        with self.assertRaisesRegex(shikhi.ShikhiError, "selected cpu instead"):
+            shikhi._require_trainer_tpu_device(args)
 
     def test_tpu_requires_transformers_five_or_newer(self):
         with self.assertRaisesRegex(shikhi.ShikhiError, "requires Transformers 5.x"):
