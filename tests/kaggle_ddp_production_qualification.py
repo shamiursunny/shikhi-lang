@@ -58,6 +58,97 @@ quiz brain on testset
     path.write_text(program.strip() + "\n", encoding="utf-8")
 
 
+def run_baseline_checks() -> dict[str, Any]:
+    """Run local static, dependency and regression checks without training."""
+    repo_root = SCRIPT.parent.parent
+    checks: dict[str, Any] = {}
+
+    commands = {
+        "python_compileall": [
+            sys.executable, "-m", "compileall", "-q",
+            str(repo_root / "shikhi.py"), str(repo_root / "tests"),
+        ],
+        "pip_dependency_consistency": [
+            sys.executable, "-m", "pip", "check",
+        ],
+        "pytest_regression_suite": [
+            sys.executable, "-m", "pytest", "-q",
+        ],
+        "shikhi_syntax_check": [
+            sys.executable, str(repo_root / "shikhi.py"),
+            "run", "examples/test.ai", "--check",
+        ],
+        "shikhi_plan_check": [
+            sys.executable, str(repo_root / "shikhi.py"),
+            "run", "examples/test.ai", "--plan",
+        ],
+    }
+
+    for name, command in commands.items():
+        try:
+            result = subprocess.run(
+                command,
+                cwd=repo_root,
+                capture_output=True,
+                text=True,
+                timeout=1200,
+                check=False,
+            )
+            checks[name] = {
+                "passed": result.returncode == 0,
+                "exit_code": result.returncode,
+                "stdout_tail": result.stdout[-2500:],
+                "stderr_tail": result.stderr[-2500:],
+            }
+        except subprocess.TimeoutExpired as exc:
+            checks[name] = {
+                "passed": False,
+                "status": "timeout",
+                "timeout_seconds": 1200,
+                "stdout_tail": str(exc.stdout)[-1500:] if exc.stdout else "",
+                "stderr_tail": str(exc.stderr)[-1500:] if exc.stderr else "",
+            }
+        except Exception as exc:
+            checks[name] = {
+                "passed": False,
+                "status": "execution_error",
+                "error": repr(exc),
+            }
+
+    try:
+        audit = subprocess.run(
+            [sys.executable, "-m", "pip_audit", "--version"],
+            cwd=repo_root,
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=False,
+        )
+        checks["pip_audit_tool"] = {
+            "available": audit.returncode == 0,
+            "version_output": (audit.stdout or audit.stderr).strip(),
+            "note": "Tool availability check only; vulnerability scan is not run automatically.",
+        }
+    except Exception as exc:
+        checks["pip_audit_tool"] = {
+            "available": False,
+            "note": "pip-audit is not available or could not be checked.",
+            "error": repr(exc),
+        }
+
+    required = [
+        "python_compileall",
+        "pip_dependency_consistency",
+        "pytest_regression_suite",
+        "shikhi_syntax_check",
+        "shikhi_plan_check",
+    ]
+    checks["baseline_checks_pass"] = all(
+        checks.get(name, {}).get("passed") is True for name in required
+    )
+    return checks
+
+
 def run_local_launcher(workdir_arg: str | None) -> int:
     import torch
 
@@ -141,6 +232,8 @@ def run_local_launcher(workdir_arg: str | None) -> int:
     }
     artifacts_valid = all(artifact_checks.values())
 
+    baseline_checks = run_baseline_checks()
+
     summary = {
         "single_node_ddp_pass": (
             completed.returncode == 0
@@ -155,10 +248,19 @@ def run_local_launcher(workdir_arg: str | None) -> int:
         "rank_errors": rank_errors,
         "artifact_checks": artifact_checks,
         "artifacts_valid": artifacts_valid,
+        "baseline_checks": baseline_checks,
+        "baseline_checks_pass": baseline_checks["baseline_checks_pass"],
         "multi_node_tested": False,
         "tpu_tested": False,
         "production_ready": False,
         "production_readiness": "NOT CERTIFIED",
+        "production_gate_blockers": [
+            "True multi-node run on at least two hosts is not included in a Kaggle single-node run.",
+            "Checkpoint resume and fresh-process recovery remain separate tests.",
+            "Representative held-out quality/generalization review is required.",
+            "Security review and a dependency vulnerability scan are required.",
+            "Reproducibility, failure recovery and operational monitoring require separate evidence.",
+        ],
         "workspace": str(root),
         "rank_evidence": rank_results,
     }
