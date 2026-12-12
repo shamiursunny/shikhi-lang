@@ -250,7 +250,9 @@ The unit tests use the Python standard library and mocks. They do not download m
 
 ## Licence
 
-No open-source licence has been selected yet. Until the owner adds a licence, normal copyright restrictions apply and downstream reuse rights are not granted.
+Copyright (c) 2026 Shamiur Rashid Sunny ([shamiur.com](https://shamiur.com)). All rights reserved.
+
+This project is proprietary software. See the [LICENSE](LICENSE) file for full terms and restrictions.
 
 
 ## Low-bit inference (experimental)
