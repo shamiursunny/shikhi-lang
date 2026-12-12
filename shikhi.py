@@ -237,8 +237,12 @@ def do_divide(st, args):
             counts[donor] -= 1
             counts[index] += 1
     offset = 0
-    for destination, count in zip(destinations, counts):
+    source_metadata = dict(st.sources.get(name, {"provider": "local"}))
+    for destination, count, ratio in zip(destinations, counts, ratios):
         st.datasets[destination] = rows[offset:offset + count]
+        st.sources[destination] = {**source_metadata, "derived_from": name,
+                                   "split_name": destination, "split_ratio": ratio,
+                                   "seed": seed, "rows": count}
         offset += count
     st.experiment["seed"] = seed
     st.experiment["splits"][name] = dict(zip(destinations, counts))
@@ -315,6 +319,8 @@ def do_clean(st, args):
     else:
         raise ShikhiError(f"unsupported cleaning operation: {operation}")
     st.datasets[name] = rows
+    if name in st.sources:
+        st.sources[name]["rows"] = len(rows)
     removed = before - len(rows)
     st.experiment["cleaning"].append({"dataset": name, "operation": operation, "removed": removed})
     st.steps.append(("CLEAN", f'"{name}": {operation}; removed {removed}, remaining {len(rows)}'))
