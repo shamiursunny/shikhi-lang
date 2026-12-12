@@ -203,7 +203,7 @@ Supported cleaning operations:
 
 Dataset reports include row count, columns, empty-cell count, duplicate count and total character count. Splits are shuffled deterministically with the specified seed and support two-way or three-way ratios. Keep the test split separate from training and validation.
 
-Development status: these commands are being introduced on the feature/shikhi-0.3.0-end-to-end branch. They are not yet part of the default main installation. The 0.3.0 development milestone is not a production release.
+Development status: these commands are being introduced on the feature/shikhi-0.3.0-end-to-end branch. They are not yet part of the default main installation. The 0.3.0 development milestone is not a production release. See SHIKHI_0.3.0_STATUS.md for verified CI results and the remaining live-validation checklist.
 
 ### Chat-aware supervised fine-tuning
 
