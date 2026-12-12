@@ -708,6 +708,7 @@ The next test script is `tests/kaggle_ddp_production_qualification.py`. It is de
 - launch Shikhi under `torchrun` with two local worker processes;
 - record rank, local rank, world size, process-group state and the actual Trainer wrapper;
 - verify whether each worker enters DDP and whether the training run and adapter artifacts complete;
+- run compile, dependency-consistency, pytest, Shikhi syntax and plan checks after training;
 - emit per-rank JSON evidence and a conservative production-readiness gate report;
 - support a separately orchestrated two-host run when shared storage and network connectivity are available.
 
@@ -721,4 +722,4 @@ For multi-node execution, prepare the same dataset/program and evidence director
 
 TPU is intentionally excluded from this qualification campaign. Its status remains deferred/unverified, not passed.
 
-**Production gate:** A passing DDP run is one required engineering milestone, not production certification. Model-quality/generalization, fresh-process checkpoint resume, reproducibility, dependency compatibility, security, regression, failure recovery and operational testing remain independent gates.
+**Production gate:** The harness also runs local compile, `pip check`, pytest, Shikhi syntax and plan checks. These are baseline checks, not a complete security or production audit. A passing DDP run is one required engineering milestone, not production certification. Model-quality/generalization, fresh-process checkpoint resume, reproducibility, dependency compatibility, security, regression, failure recovery and operational testing remain independent gates.
