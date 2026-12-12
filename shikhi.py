@@ -1,0 +1,979 @@
+"""Shikhi: an experimental bilingual English/Bangla interpreter for .ai programs.
+
+The core interpreter uses the Python standard library. Model training and inference
+are optional integrations loaded only when the program requests live execution.
+"""
+from __future__ import annotations
+
+import argparse
+import csv
+import json
+import os
+import re
+import sys
+import shutil
+import math
+from pathlib import Path
+from typing import Any
+
+VERSION = "0.2.1"
+AUTHOR = "Shamiur Rashid Sunny"
+
+
+class ShikhiError(Exception):
+    """A user-facing program or data error."""
+
+
+ALIASES = {
+    "mission": {"mission", "লক্ষ্য"}, "knowledge": {"knowledge", "তথ্য"},
+    "divide": {"divide", "ভাগ"}, "brain": {"brain", "মস্তিষ্ক"},
+    "teach": {"teach", "শেখাও"}, "quiz": {"quiz", "পরীক্ষা"},
+    "publish": {"publish", "প্রকাশ"}, "talk": {"talk", "কথা"},
+    "show": {"show", "দেখাও"}, "help": {"help", "সাহায্য"},
+    "agent": {"agent", "সহকারী"}, "lowbit": {"lowbit", "লোবিট"},
+}
+WORD_ALIASES = {
+    "named": {"named", "নাম"}, "with": {"with", "সাথে"},
+    "on": {"on", "উপর"}, "to": {"to"}, "into": {"into", "মধ্যে"},
+    "epochs": {"epochs", "বার"}, "lora": {"lora"},
+    "bits": {"bits", "বিট"}, "for": {"for"},
+    "lr": {"lr"}, "batch": {"batch"},
+}
+
+
+def keyword(word: str):
+    w = word.lower().strip(",:")
+    return next((k for k, v in ALIASES.items() if w in v), None)
+
+
+def walias(word: str):
+    w = word.lower().strip(",:")
+    return next((k for k, v in WORD_ALIASES.items() if w in v), None)
+
+
+class State:
+    def __init__(self):
+        self.mission = None
+        self.datasets = {}
+        self.model_id = None
+        self.teach_cfg = None
+        self.adapter_dir = None
+        self.runtime_model = None
+        self.runtime_tokenizer = None
+        self.lowbit_config = None
+        self.eval_results = None
+        self.steps = []
+        self.vars = {}
+        self.dry_run = False
+        self.check_only = False
+        self.agent = {
+            "base_url": "https://text.pollinations.ai/openai",
+            "model": "openai", "api_key_env": None, "ready": False,
+        }
+
+
+PROVIDERS = {
+    "pollinations": {"base_url": "https://text.pollinations.ai/openai", "model": "openai",
+                     "api_key_env": None, "note": "no API key configured"},
+    "groq": {"base_url": "https://api.groq.com/openai/v1/chat/completions",
+             "model": "llama-3.3-70b-versatile", "api_key_env": "GROQ_API_KEY",
+             "note": "requires GROQ_API_KEY"},
+    "gemini": {"base_url": "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+               "model": "gemini-2.0-flash", "api_key_env": "GEMINI_API_KEY",
+               "note": "requires GEMINI_API_KEY"},
+    "openai": {"base_url": "https://api.openai.com/v1/chat/completions",
+               "model": "gpt-4o-mini", "api_key_env": "OPENAI_API_KEY",
+               "note": "requires OPENAI_API_KEY"},
+}
+
+
+def agent_chat(st, system, user):
+    import urllib.request
+    import urllib.error
+    key = os.environ.get(st.agent["api_key_env"]) if st.agent["api_key_env"] else None
+    body = json.dumps({"model": st.agent["model"], "messages": [
+        {"role": "system", "content": system}, {"role": "user", "content": user}],
+        "temperature": 0.7}).encode("utf-8")
+    req = urllib.request.Request(st.agent["base_url"], data=body,
+        headers={"Content-Type": "application/json",
+                 **({"Authorization": f"Bearer {key}"} if key else {})})
+    try:
+        with urllib.request.urlopen(req, timeout=120) as resp:
+            payload = json.loads(resp.read().decode("utf-8"))
+        content = payload["choices"][0]["message"]["content"]
+        if not isinstance(content, str) or not content.strip():
+            raise ValueError("empty or invalid response content")
+        return content
+    except urllib.error.HTTPError as exc:
+        detail = exc.read().decode("utf-8", "ignore")[:300]
+        raise ShikhiError(f"agent provider returned HTTP {exc.code}: {detail}") from exc
+    except (OSError, ValueError, KeyError, IndexError, TypeError) as exc:
+        raise ShikhiError(f"agent provider failed: {exc}") from exc
+
+
+def _validate_dataset_rows(rows, path):
+    if not isinstance(rows, list) or not rows:
+        raise ShikhiError(f'"{path}" has no data rows')
+    if any(not isinstance(row, dict) for row in rows):
+        raise ShikhiError(f'"{path}" must contain a list of objects/records')
+    cleaned = []
+    for number, row in enumerate(rows, 1):
+        record = {}
+        for key, value in row.items():
+            if not isinstance(key, str) or not key.strip():
+                raise ShikhiError(f'"{path}" row {number} has an invalid column name')
+            if value is None:
+                value = ""
+            elif not isinstance(value, (str, int, float, bool)):
+                raise ShikhiError(f'"{path}" row {number}, column "{key}" has an unsupported value')
+            record[key.strip()] = str(value).strip()
+        if not record:
+            raise ShikhiError(f'"{path}" row {number} is empty')
+        cleaned.append(record)
+    cols, ok = columns_of(cleaned)
+    if not ok:
+        raise ShikhiError(f'"{path}" needs instruction and output columns, or exactly one text column')
+    return cleaned
+
+
+def load_knowledge(path):
+    p = Path(path)
+    if not p.is_file():
+        raise ShikhiError(f'file not found: "{path}"')
+    ext = p.suffix.lower()
+    try:
+        if ext in (".csv", ".tsv"):
+            with p.open(newline="", encoding="utf-8-sig") as handle:
+                reader = csv.DictReader(handle, delimiter="\t" if ext == ".tsv" else ",")
+                if not reader.fieldnames:
+                    raise ShikhiError(f'"{path}" is missing a header row')
+                rows = list(reader)
+        elif ext in (".txt", ".md"):
+            with p.open(encoding="utf-8") as handle:
+                content = handle.read()
+            rows = [{"text": chunk.strip()} for chunk in re.split(r"\n\s*\n", content) if chunk.strip()]
+        elif ext == ".json":
+            with p.open(encoding="utf-8") as handle:
+                data = json.load(handle)
+            rows = data if isinstance(data, list) else [data]
+        else:
+            raise ShikhiError(f'unsupported file type "{ext}" (use .csv .tsv .txt .md .json)')
+    except UnicodeError as exc:
+        raise ShikhiError(f'"{path}" is not valid UTF-8 text') from exc
+    except (csv.Error, json.JSONDecodeError, OSError) as exc:
+        raise ShikhiError(f'cannot read "{path}": {exc}') from exc
+    return _validate_dataset_rows(rows, path)
+
+
+def columns_of(rows):
+    if not rows or any(not isinstance(row, dict) for row in rows):
+        return [], False
+    cols = sorted({key for row in rows for key in row})
+    return cols, ({"instruction", "output"}.issubset(cols) or cols == ["text"])
+
+
+def _safe_name(value, what="name"):
+    value = str(value).strip()
+    if not re.fullmatch(r"[A-Za-z0-9_-]+", value):
+        raise ShikhiError(f'invalid {what} "{value}": use letters, numbers, "_" or "-"')
+    return value
+
+
+def do_mission(st, args):
+    if not args["text"].strip():
+        raise ShikhiError("mission text cannot be empty")
+    st.mission = args["text"]
+    st.steps.append(("GOAL", f'mission: {args["text"]}'))
+
+
+def do_knowledge(st, args):
+    name = _safe_name(args["name"], "dataset name")
+    rows = load_knowledge(args["path"])
+    if name in st.datasets:
+        raise ShikhiError(f'dataset "{name}" already exists; choose another name')
+    st.datasets[name] = rows
+    cols, _ = columns_of(rows)
+    st.steps.append(("DATA", f'loaded {len(rows)} rows from "{args["path"]}" as "{name}" (columns: {", ".join(cols)})'))
+
+
+def do_divide(st, args):
+    name = _safe_name(args["name"], "dataset name")
+    left, right = _safe_name(args["left"], "dataset name"), _safe_name(args["right"], "dataset name")
+    pct = args["pct"]
+    if not isinstance(pct, int) or not 1 <= pct <= 99:
+        raise ShikhiError("split percentage must be an integer from 1 to 99")
+    if left == right or name in (left, right):
+        raise ShikhiError("source, training and testing dataset names must be different")
+    if name not in st.datasets:
+        raise ShikhiError(f'unknown knowledge "{name}"')
+    if left in st.datasets or right in st.datasets:
+        raise ShikhiError("a destination dataset already exists; choose unused names")
+    rows = st.datasets[name]
+    if len(rows) < 2:
+        raise ShikhiError("at least two rows are required for a train/test split")
+    cut = round(len(rows) * pct / 100)
+    cut = min(max(cut, 1), len(rows) - 1)
+    st.datasets[left], st.datasets[right] = rows[:cut], rows[cut:]
+    del st.datasets[name]
+    st.steps.append(("SPLIT", f'"{name}" divided: {cut} for training / {len(rows)-cut} for testing'))
+
+
+def do_brain(st, args):
+    model = args["model"].strip()
+    if not model or any(ch.isspace() for ch in model):
+        raise ShikhiError("model identifier must be a non-empty single identifier")
+    st.model_id = model
+    st.steps.append(("BRAIN", f"base model selected: {model}"))
+
+
+def _teach_config(args):
+    cfg = {"data": args["data"], "epochs": args.get("epochs", 3),
+           "lora": args.get("lora", 16), "bits": args.get("bits", 4), "device": args.get("device", "auto"),
+           "lr": args.get("lr", 2e-4), "batch": args.get("batch", 2)}
+    if not isinstance(cfg["epochs"], int) or not 1 <= cfg["epochs"] <= 100:
+        raise ShikhiError("epochs must be an integer from 1 to 100")
+    if not isinstance(cfg["lora"], int) or not 1 <= cfg["lora"] <= 256:
+        raise ShikhiError("lora rank must be an integer from 1 to 256")
+    if cfg["bits"] not in (4, 8, 16, 32):
+        raise ShikhiError("bits must be 4, 8, 16 or 32")
+    if cfg["device"] not in ("auto", "cpu", "gpu", "tpu"):
+        raise ShikhiError("device must be auto, cpu, gpu or tpu")
+    if cfg["device"] == "tpu" and cfg["bits"] in (4, 8):
+        raise ShikhiError("4-bit and 8-bit TPU training are not enabled; use bits 16 or 32 until a TPU-compatible quantisation backend is implemented")
+    if not isinstance(cfg["lr"], (int, float)) or not 0 < cfg["lr"] <= 1:
+        raise ShikhiError("learning rate must be greater than 0 and at most 1")
+    if not isinstance(cfg["batch"], int) or not 1 <= cfg["batch"] <= 1024:
+        raise ShikhiError("batch size must be an integer from 1 to 1024")
+    return cfg
+
+
+def do_teach(st, args):
+    data = args["data"]
+    if not st.model_id:
+        raise ShikhiError("select a base model first with: brain \"org/model\"")
+    if data not in st.datasets:
+        raise ShikhiError(f'unknown knowledge "{data}"')
+    if not st.datasets[data]:
+        raise ShikhiError(f'dataset "{data}" is empty')
+    cfg = _teach_config(args)
+    cfg["data"] = data
+    st.teach_cfg = cfg
+    st.steps.append(("TEACH", f'train {st.model_id} with "{data}" for {cfg["epochs"]} epochs ({len(st.datasets[data])} examples)'))
+    if not st.dry_run and not st.check_only:
+        real_train(st)
+
+
+def _training_text(row):
+    if "instruction" in row and "output" in row:
+        extra = row.get("input", "")
+        return f"### Instruction:\n{row.get('instruction', '')}\n{extra}\n\n### Response:\n{row.get('output', '')}"
+    if "text" in row:
+        return str(row["text"])
+    raise ShikhiError("records need instruction/output or text columns")
+
+
+def _load_runtime(st):
+    if st.runtime_model is not None and st.runtime_tokenizer is not None:
+        return st.runtime_model, st.runtime_tokenizer
+    if not st.model_id or not st.adapter_dir:
+        raise ShikhiError("no trained adapter is loaded; run teach successfully first")
+    try:
+        import torch
+        import transformers as transformers_module
+        from transformers import AutoModelForCausalLM, AutoTokenizer
+        from peft import PeftModel
+    except ImportError as exc:
+        raise ShikhiError(f"inference dependencies are missing: {exc}; install torch, transformers and peft") from exc
+    try:
+        tokenizer = AutoTokenizer.from_pretrained(st.adapter_dir)
+        if tokenizer.pad_token is None:
+            tokenizer.pad_token = tokenizer.eos_token
+        requested_device = (st.teach_cfg or {}).get("device", "auto")
+        if requested_device == "tpu":
+            _require_tpu(torch)
+            _require_tpu_transformers_version(transformers_module)
+            base = AutoModelForCausalLM.from_pretrained(st.model_id, device_map="tpu", torch_dtype="auto")
+        else:
+            base = AutoModelForCausalLM.from_pretrained(st.model_id, device_map="auto", torch_dtype="auto")
+        model = PeftModel.from_pretrained(base, st.adapter_dir)
+        model.eval()
+    except Exception as exc:
+        raise ShikhiError(f"could not load trained model: {exc}") from exc
+    st.runtime_model, st.runtime_tokenizer = model, tokenizer
+    return model, tokenizer
+
+
+def generate_answer(st, question, max_new_tokens=256):
+    model, tokenizer = _load_runtime(st)
+    try:
+        import torch
+        prompt = f"### Instruction:\n{question}\n\n### Response:\n"
+        inputs = tokenizer(prompt, return_tensors="pt")
+        requested_device = (st.teach_cfg or {}).get("device", "auto")
+        # Hugging Face TPU generation expects input tensors on CPU; the model
+        # moves consumed tensors to the TPU during forward().
+        if requested_device != "tpu":
+            device = next(model.parameters()).device
+            inputs = {key: value.to(device) for key, value in inputs.items()}
+        with torch.no_grad():
+            output = model.generate(**inputs, max_new_tokens=max_new_tokens,
+                                    do_sample=False, pad_token_id=tokenizer.eos_token_id)
+        answer = tokenizer.decode(output[0][inputs["input_ids"].shape[1]:], skip_special_tokens=True).strip()
+        if not answer:
+            raise ShikhiError("model returned an empty answer")
+        return answer
+    except ShikhiError:
+        raise
+    except Exception as exc:
+        raise ShikhiError(f"inference failed: {exc}") from exc
+
+
+def _normalise_answer(value):
+    return re.sub(r"\s+", " ", str(value).casefold()).strip()
+
+
+def _token_f1(reference, prediction):
+    ref, pred = _normalise_answer(reference).split(), _normalise_answer(prediction).split()
+    if not ref or not pred:
+        return 1.0 if ref == pred else 0.0
+    remaining = {}
+    for token in ref:
+        remaining[token] = remaining.get(token, 0) + 1
+    overlap = 0
+    for token in pred:
+        if remaining.get(token, 0):
+            overlap += 1
+            remaining[token] -= 1
+    precision, recall = overlap / len(pred), overlap / len(ref)
+    return 2 * precision * recall / (precision + recall) if precision + recall else 0.0
+
+
+def evaluate_dataset(st, data_name):
+    rows = st.datasets[data_name]
+    if not rows or any("instruction" not in row or "output" not in row for row in rows):
+        raise ShikhiError("quiz data must contain non-empty instruction and output columns")
+    exact, f1_scores = [], []
+    for row in rows:
+        predicted = generate_answer(st, row["instruction"])
+        reference = row["output"]
+        exact.append(_normalise_answer(predicted) == _normalise_answer(reference))
+        f1_scores.append(_token_f1(reference, predicted))
+    return {"examples": len(rows), "exact_match": sum(exact) / len(exact),
+            "token_f1": sum(f1_scores) / len(f1_scores)}
+
+
+def do_quiz(st, args):
+    data = args["data"]
+    if data not in st.datasets:
+        raise ShikhiError(f'unknown knowledge "{data}"')
+    if st.dry_run or st.check_only:
+        st.steps.append(("QUIZ", f'preview evaluation of "{data}" ({len(st.datasets[data])} rows); no model calls'))
+        return
+    st.eval_results = evaluate_dataset(st, data)
+    st.steps.append(("QUIZ", f'evaluated {st.eval_results["examples"]} examples; exact match {st.eval_results["exact_match"]:.3f}; token F1 {st.eval_results["token_f1"]:.3f}'))
+
+
+def do_publish(st, args):
+    if st.dry_run or st.check_only:
+        st.steps.append(("PUBLISH", f'preview publish to "{args["dir"]}"; no files copied'))
+        return
+    if not st.adapter_dir or not Path(st.adapter_dir).is_dir():
+        raise ShikhiError("there is no trained adapter to publish; run teach successfully first")
+    target = Path(args["dir"])
+    if target.is_absolute() or ".." in target.parts or not target.parts:
+        raise ShikhiError("publish destination must be a relative path without '..'")
+    try:
+        target.resolve().relative_to(Path.cwd().resolve())
+    except ValueError as exc:
+        raise ShikhiError("publish destination must remain inside the current project directory") from exc
+    if target.exists():
+        raise ShikhiError(f'publish destination "{target}" already exists; refusing to overwrite')
+    try:
+        shutil.copytree(st.adapter_dir, target)
+    except OSError as exc:
+        raise ShikhiError(f"could not publish adapter: {exc}") from exc
+    st.steps.append(("PUBLISH", f'published adapter to "{target}"'))
+
+
+def configure_lowbit(st, args):
+    """Select a local low-bit inference backend; does not download or quantise models."""
+    model = Path(args["model"]).expanduser()
+    precision = str(args["precision"])
+    backend = args["backend"].lower()
+    device = args["device"].lower()
+    if precision not in ("1.58", "2"):
+        raise ShikhiError("lowbit precision must be 1.58 (BitNet ternary) or 2 (2-bit GGUF)")
+    if device not in ("cpu", "gpu"):
+        raise ShikhiError("lowbit device must be cpu or gpu")
+    if backend == "bitnet" and device == "gpu":
+        raise ShikhiError("BitNet.cpp GPU selection is not exposed by its documented run_inference.py interface; use CPU or a separately validated GPU-enabled runtime")
+    expected_backend = "bitnet" if precision == "1.58" else "llamacpp"
+    if backend != expected_backend:
+        raise ShikhiError(f"{precision}-bit mode requires backend {expected_backend}")
+    if not model.is_file():
+        raise ShikhiError(f'low-bit model file not found: "{model}"')
+    if model.suffix.lower() != ".gguf":
+        raise ShikhiError("low-bit inference currently requires a local .gguf model file")
+    st.lowbit_config = {"model": str(model.resolve()), "precision": precision,
+                        "backend": backend, "device": device}
+    st.runtime_model = None
+    st.runtime_tokenizer = None
+    st.steps.append(("LOWBIT", f"selected {precision}-bit {backend} inference on {device}; model format not independently verified"))
+
+
+def lowbit_generate(st, question, max_new_tokens=256):
+    """Run low-bit inference through BitNet.cpp or llama-cpp-python.
+
+    1.58-bit means BitNet ternary weights, not literal binary 1-bit weights.
+    2-bit requires a model already quantised to a supported 2-bit GGUF format.
+    """
+    cfg = st.lowbit_config
+    if not cfg:
+        raise ShikhiError("no low-bit model configured")
+    if cfg["backend"] == "llamacpp":
+        try:
+            from llama_cpp import Llama
+        except ImportError as exc:
+            raise ShikhiError("2-bit inference requires llama-cpp-python; install a CPU or CUDA-enabled build") from exc
+        try:
+            if cfg["device"] == "gpu":
+                support = getattr(__import__("llama_cpp"), "llama_supports_gpu_offload", None)
+                if support is None or not support():
+                    raise ShikhiError("the installed llama-cpp-python build does not report GPU offload support")
+            engine = Llama(model_path=cfg["model"], n_gpu_layers=(-1 if cfg["device"] == "gpu" else 0), verbose=False)
+            result = engine.create_chat_completion(
+                messages=[{"role": "user", "content": question}],
+                max_tokens=max_new_tokens, temperature=0.0)
+            answer = result["choices"][0]["message"]["content"].strip()
+            if not answer:
+                raise ShikhiError("low-bit model returned an empty answer")
+            return answer
+        except ShikhiError:
+            raise
+        except Exception as exc:
+            raise ShikhiError(f"llama.cpp low-bit inference failed: {exc}") from exc
+
+    # BitNet.cpp's official run_inference.py interface; path supplied by user.
+    runner = os.environ.get("BITNET_RUNNER")
+    if not runner or not Path(runner).is_file():
+        raise ShikhiError("1.58-bit inference requires BitNet.cpp run_inference.py; set BITNET_RUNNER to its path")
+    command = [sys.executable, runner, "-m", cfg["model"], "-p", question,
+               "-n", str(max_new_tokens), "-temp", "0.0", "-cnv"]
+    try:
+        completed = __import__("subprocess").run(command, check=True, capture_output=True,
+                                                  text=True, timeout=900)
+        answer = completed.stdout.strip()
+        if not answer:
+            raise ShikhiError("BitNet.cpp returned no answer on stdout")
+        return answer
+    except ShikhiError:
+        raise
+    except Exception as exc:
+        raise ShikhiError(f"BitNet.cpp inference failed: {exc}") from exc
+
+
+def do_talk(st, args):
+    question = args["text"].strip()
+    if not question:
+        raise ShikhiError("talk question cannot be empty")
+    if st.dry_run or st.check_only:
+        st.steps.append(("TALK", f'preview inference question: {question}; no model calls'))
+        return
+    # Prefer the explicitly configured low-bit inference backend when present.
+    # Otherwise retain the standard trained-adapter inference path.
+    answer = lowbit_generate(st, question) if st.lowbit_config else generate_answer(st, question)
+    st.steps.append(("TALK", f"question: {question}\\nanswer: {answer}"))
+
+def do_show(st, args):
+    what = args["text"].strip()
+    rows = st.datasets.get(what)
+    if rows is None:
+        key = next((k for k in st.datasets if k.lower() == what.lower()), None)
+        rows = st.datasets.get(key) if key else None
+        what = key or what
+    if rows is not None:
+        first = dict(list(rows[0].items())[:4]) if rows else "(empty)"
+        st.steps.append(("SHOW", f'"{what}": {len(rows)} rows, first row: {first}'))
+    elif what.lower() in ("mission", "লক্ষ্য"):
+        st.steps.append(("SHOW", f'mission: {st.mission or "(not set)"}'))
+    else:
+        st.steps.append(("SHOW", f'known knowledge: {", ".join(st.datasets) or "(none)"}'))
+
+
+def do_help(st, args):
+    st.steps.append(("HELP", """SHIKHI — bilingual commands:
+  mission / লক্ষ্য       set project goal
+  knowledge / তথ্য      load CSV, TSV, TXT, MD or JSON data
+  divide / ভাগ          split data: divide d 90/10 into train, test
+  brain / মস্তিষ্ক      choose base model
+  lowbit / লোবিট       configure 1.58-bit BitNet or 2-bit GGUF inference
+  teach / শেখাও         configure fine-tuning
+  quiz / পরীক্ষা        evaluate a trained model
+  publish / প্রকাশ      copy a trained adapter
+  talk / কথা            ask the trained model
+  show / দেখাও          inspect state
+  agent / সহকারী        choose provider, make data or suggest a program
+  help / সাহায্য        show this help
+CLI: --plan previews; --check validates syntax only."""))
+
+
+def do_agent(st, args):
+    act = args["act"]
+    if act == "provider":
+        name = args["provider"]
+        if name not in PROVIDERS:
+            raise ShikhiError(f'unknown provider "{name}"; built-in: {", ".join(PROVIDERS)}')
+        st.agent.update(PROVIDERS[name])
+        st.agent["ready"] = True
+        st.steps.append(("AGENT", f'helper provider selected: {name}'))
+        return
+    if act == "make":
+        name = _safe_name(args["name"], "dataset name")
+        count = args["count"]
+        if not isinstance(count, int) or not 1 <= count <= 500:
+            raise ShikhiError("agent example count must be from 1 to 500")
+        if name in st.datasets:
+            raise ShikhiError(f'dataset "{name}" already exists')
+        if not st.agent["ready"]:
+            raise ShikhiError('choose a helper first: agent "pollinations"')
+        st.steps.append(("AGENT", f'generate {count} examples about "{args["topic"]}"'))
+        if st.dry_run or st.check_only:
+            st.steps.append(("AGENT", "(preview only: no network call)"))
+            return
+        system = ('Reply only with JSON Lines. Each line must be an object with string '
+                  '"instruction" and "output" properties. No markdown.')
+        reply = agent_chat(st, system, f"Create {count} accurate question/answer pairs about: {args['topic']}.")
+        pairs = []
+        for line in reply.splitlines():
+            try:
+                obj = json.loads(line.strip().strip("`"))
+                if isinstance(obj, dict) and isinstance(obj.get("instruction"), str) and isinstance(obj.get("output"), str) and obj["instruction"].strip() and obj["output"].strip():
+                    pairs.append({"instruction": obj["instruction"].strip(), "output": obj["output"].strip()})
+            except json.JSONDecodeError:
+                continue
+        if not pairs:
+            raise ShikhiError("provider returned no valid instruction/output records")
+        path = Path(f"{name}.csv")
+        if path.exists():
+            raise ShikhiError(f'output file "{path}" already exists; refusing to overwrite')
+        with path.open("x", newline="", encoding="utf-8") as handle:
+            writer = csv.DictWriter(handle, fieldnames=["instruction", "output"])
+            writer.writeheader()
+            writer.writerows(pairs)
+        st.datasets[name] = pairs
+        st.steps.append(("AGENT", f'created {len(pairs)} examples in "{path}"'))
+        return
+    if act == "suggest":
+        if not st.agent["ready"]:
+            raise ShikhiError('choose a helper first: agent "pollinations"')
+        if st.dry_run or st.check_only:
+            st.steps.append(("AGENT", "(preview only: no network call)"))
+            return
+        reply = agent_chat(st, "Write a Shikhi program only.", f"Create a program for: {st.mission or 'an AI assistant'}")
+        path = Path("suggested.ai")
+        if path.exists():
+            raise ShikhiError('suggested.ai already exists; refusing to overwrite')
+        with path.open("x", encoding="utf-8") as handle:
+            handle.write(reply.strip() + "\n")
+        st.steps.append(("AGENT", 'draft saved to "suggested.ai"; review before running'))
+        return
+    raise ShikhiError("invalid agent command")
+
+
+HANDLERS = {"mission": do_mission, "knowledge": do_knowledge, "divide": do_divide,
+            "brain": do_brain, "teach": do_teach, "quiz": do_quiz,
+            "publish": do_publish, "talk": do_talk, "show": do_show,
+            "help": do_help, "agent": do_agent, "lowbit": configure_lowbit}
+
+
+def strip_comment(line):
+    out, quoted, escaped = [], False, False
+    for ch in line:
+        if ch == '"' and not escaped:
+            quoted = not quoted
+        if ch == "#" and not quoted:
+            break
+        out.append(ch)
+        escaped = (ch == "\\" and not escaped)
+        if ch != "\\":
+            escaped = False
+    return "".join(out).strip()
+
+
+def tokenize(line):
+    tokens, i = [], 0
+    while i < len(line):
+        if line[i].isspace():
+            i += 1
+            continue
+        if line[i] == '"':
+            start, i, escaped = i, i + 1, False
+            while i < len(line):
+                if line[i] == '"' and not escaped:
+                    i += 1
+                    break
+                escaped = line[i] == "\\" and not escaped
+                if line[i] != "\\":
+                    escaped = False
+                i += 1
+            else:
+                raise ShikhiError("unclosed quoted string")
+            tokens.append(line[start:i])
+        else:
+            start = i
+            while i < len(line) and not line[i].isspace():
+                i += 1
+            tokens.append(line[start:i])
+    return tokens
+
+
+def sval(token):
+    if len(token) >= 2 and token[0] == token[-1] == '"':
+        return bytes(token[1:-1], "utf-8").decode("unicode_escape") if "\\\\" in token else token[1:-1].replace('\\"', '"')
+    return token.strip('"')
+
+
+def join_quoted(words, start):
+    return " ".join(sval(w) for w in words[start:]).strip()
+
+
+def parse_statement(line):
+    words = tokenize(line)
+    if not words:
+        raise ShikhiError("empty statement")
+    kw = keyword(words[0])
+    if kw is None:
+        raise ShikhiError(f'unknown command "{words[0]}"')
+    args = {}
+    low = [w.lower().strip(",") for w in words]
+    if kw == "mission":
+        args["text"] = join_quoted(words, 1)
+    elif kw == "knowledge":
+        if len(words) < 2:
+            raise ShikhiError('knowledge needs: knowledge "file.csv" [named dataset]')
+        args["path"] = sval(words[1])
+        stem = Path(args["path"]).stem
+        args["name"] = re.sub(r"[^A-Za-z0-9_-]+", "_", stem).strip("_") or "dataset"
+        for i, word in enumerate(words[:-1]):
+            if walias(word) == "named":
+                args["name"] = sval(words[i + 1])
+                break
+    elif kw == "divide":
+        if len(words) < 5:
+            raise ShikhiError("divide needs: divide source 90/10 into train, test")
+        match = re.fullmatch(r"(\d{1,3})/(\d{1,3})", words[2])
+        if not match or int(match.group(1)) + int(match.group(2)) != 100:
+            raise ShikhiError("split ratio must be two positive percentages adding to 100")
+        if walias(words[3]) != "into":
+            raise ShikhiError('divide needs the word "into" or "মধ্যে"')
+        names = " ".join(words[4:]).split(",")
+        if len(names) != 2:
+            raise ShikhiError("divide needs exactly two destination names separated by a comma")
+        args.update(name=sval(words[1]), pct=int(match.group(1)),
+                    left=sval(names[0].strip()), right=sval(names[1].strip()))
+    elif kw == "brain":
+        args["model"] = join_quoted(words, 1)
+    elif kw == "teach":
+        if len(words) < 4 or keyword(words[1]) != "brain" or walias(words[2]) != "with":
+            raise ShikhiError("teach needs: teach brain with dataset")
+        args["data"] = sval(words[3])
+        defaults = {"epochs": 3, "lora": 16, "bits": 4, "lr": 2e-4, "batch": 2, "device": "auto"}
+        numeric = {"epochs": int, "lora": int, "bits": int, "lr": float, "batch": int}
+        for i, word in enumerate(words[4:], 4):
+            opt = walias(word) or word.lower().strip(",")
+            if opt == "for":
+                continue
+            if opt == "device" and i + 1 < len(words):
+                defaults["device"] = sval(words[i + 1]).lower()
+                continue
+            if opt in numeric:
+                candidates = words[i+1:i+2] + words[max(4, i-1):i]
+                value = None
+                for candidate in candidates:
+                    try:
+                        value = numeric[opt](candidate.strip(","))
+                        break
+                    except ValueError:
+                        pass
+                if value is not None:
+                    defaults[opt] = value
+        # "for 5 epochs" form
+        for i, word in enumerate(words[4:], 4):
+            if walias(word) == "epochs" and i > 4:
+                try:
+                    defaults["epochs"] = int(words[i-1])
+                except ValueError:
+                    pass
+        args.update(defaults)
+    elif kw == "lowbit":
+        if len(words) < 7:
+            raise ShikhiError('lowbit needs: lowbit "model.gguf" precision 2 backend llamacpp device cpu')
+        args["model"] = sval(words[1])
+        options = {}
+        for i in range(2, len(words) - 1):
+            key = words[i].lower().strip(",:")
+            if key in ("precision", "backend", "device"):
+                options[key] = sval(words[i + 1]).lower()
+        missing = {"precision", "backend", "device"} - options.keys()
+        if missing:
+            raise ShikhiError(f'lowbit is missing options: {", ".join(sorted(missing))}')
+        args.update(options)
+    elif kw == "quiz":
+        if len(words) >= 4 and keyword(words[1]) == "brain" and walias(words[2]) == "on":
+            args["data"] = sval(words[3])
+        elif len(words) >= 3 and walias(words[1]) == "on":
+            args["data"] = sval(words[2])
+        else:
+            raise ShikhiError("quiz needs: quiz brain on dataset")
+    elif kw == "publish":
+        if len(words) < 2:
+            raise ShikhiError("publish needs a brain argument")
+        args["dir"] = "shikhi_output"
+        for i, word in enumerate(words[:-1]):
+            if walias(word) == "to":
+                args["dir"] = sval(words[i+1])
+                break
+    elif kw in ("talk", "show"):
+        args["text"] = join_quoted(words, 1)
+    elif kw == "agent":
+        if len(words) >= 2 and words[1].startswith('"'):
+            args.update(act="provider", provider=sval(words[1]).lower())
+        elif len(words) >= 2 and words[1].lower() == "suggest":
+            args["act"] = "suggest"
+        elif len(words) >= 2 and words[1].lower() == "make":
+            try:
+                count = int(words[2])
+                if count < 1 or count > 500:
+                    raise ValueError
+                if words[3].lower() != "examples":
+                    raise ValueError
+                ai = next(i for i, w in enumerate(low) if w == "about")
+                ni = next(i for i, w in enumerate(low) if walias(w) == "named")
+                if ai + 1 >= len(words) or ni + 1 >= len(words):
+                    raise ValueError
+                topic, name = sval(words[ai+1]), sval(words[ni+1])
+                if not topic or not name or ni <= ai:
+                    raise ValueError
+                args.update(act="make", count=count, topic=topic, name=name)
+            except (ValueError, StopIteration, IndexError):
+                raise ShikhiError('agent needs: agent make N examples about "topic" named dataset')
+        else:
+            raise ShikhiError('agent needs a quoted provider, "make", or "suggest"')
+    return kw, args
+
+
+def validate_program(text):
+    """Parse-only validation. No handlers, file reads, network or ML imports."""
+    for number, raw in enumerate(text.splitlines(), 1):
+        line = strip_comment(raw)
+        if not line or line.endswith(":"):
+            continue
+        try:
+            parse_statement(line)
+        except ShikhiError as exc:
+            raise ShikhiError(f"line {number}: {exc}\n   -> {raw.strip()}") from exc
+    return True
+
+
+def run(text, dry_run=False, check_only=False):
+    if check_only:
+        validate_program(text)
+        st = State()
+        st.check_only = True
+        print("SHIKHI: syntax OK")
+        return st
+    st = State()
+    st.dry_run = dry_run
+    for number, raw in enumerate(text.splitlines(), 1):
+        line = strip_comment(raw)
+        if not line or line.endswith(":"):
+            continue
+        try:
+            kw, args = parse_statement(line)
+            HANDLERS[kw](st, args)
+        except ShikhiError as exc:
+            raise ShikhiError(f"line {number}: {exc}\n   -> {raw.strip()}") from exc
+        except Exception as exc:
+            raise ShikhiError(f"line {number}: command failed ({exc})\n   -> {raw.strip()}") from exc
+    print("=" * 62)
+    print(f"SHIKHI v{VERSION}")
+    if st.mission:
+        print(f"mission: {st.mission}")
+    for kind, message in st.steps:
+        print(f"[{kind:8s}] {message}")
+    if dry_run:
+        print("\n(plan only: no training or network calls)")
+        return st
+    return st
+
+
+def _find_lora_target_modules(model):
+    """Select a supported common attention projection pattern from the loaded model."""
+    module_names = {name.rsplit(".", 1)[-1] for name, _ in model.named_modules() if name}
+    split_qkv = [name for name in ("q_proj", "k_proj", "v_proj", "o_proj") if name in module_names]
+    if all(name in module_names for name in ("q_proj", "k_proj", "v_proj")):
+        return split_qkv
+    for fused in ("c_attn", "query_key_value", "Wqkv"):
+        if fused in module_names:
+            return [fused]
+    raise ShikhiError("unsupported model attention layout: could not identify common LoRA target modules; this model needs an architecture-specific adapter configuration")
+
+
+def _require_tpu_transformers_version(transformers_module):
+    """The documented explicit TPU device mapping is provided by Transformers 5.x."""
+    version = getattr(transformers_module, "__version__", None)
+    try:
+        major = int(str(version).split(".", 1)[0])
+    except (TypeError, ValueError):
+        major = 0
+    if major < 5:
+        raise ShikhiError(
+            "The Shikhi TPU route requires Transformers 5.x or newer for explicit TPU device mapping; "
+            f"detected version {version!r}. Upgrade Transformers in the TPU environment."
+        )
+
+
+def _require_tpu(torch):
+    """Fail closed unless TorchTPU is registered and a TPU tensor op works."""
+    try:
+        probe = torch.ones((2, 2), device="tpu")
+        result = probe @ probe
+        # Force execution/materialisation so runtime errors are not deferred.
+        result_cpu = result.cpu()
+        if tuple(result_cpu.shape) != (2, 2):
+            raise RuntimeError("unexpected TPU probe result shape")
+    except Exception as exc:
+        raise ShikhiError(
+            "TPU was requested but TorchTPU is unavailable or failed its device probe. "
+            "Install torch_tpu on a provisioned Google Cloud TPU VM and verify the TPU runtime. "
+            f"Details: {exc}"
+        ) from exc
+
+
+def real_train(st):
+    """Run optional Hugging Face LoRA fine-tuning; all ML imports are lazy."""
+    try:
+        import torch
+        from datasets import Dataset
+        import transformers as transformers_module
+        from transformers import (AutoModelForCausalLM, AutoTokenizer, BitsAndBytesConfig,
+                                  DataCollatorForLanguageModeling, Trainer, TrainingArguments)
+        from peft import LoraConfig, get_peft_model, prepare_model_for_kbit_training
+    except ImportError as exc:
+        raise ShikhiError(f"training dependencies are missing: {exc}; install torch, transformers, peft and datasets") from exc
+    cfg = st.teach_cfg
+    rows = st.datasets[cfg["data"]]
+    if not rows:
+        raise ShikhiError("training data is empty")
+    adapter_dir = Path(".shikhi") / "trained_adapter"
+    checkpoint_dir = Path(".shikhi") / "checkpoints"
+    if adapter_dir.exists():
+        raise ShikhiError(f"training output {adapter_dir} already exists; move it or choose a fresh workspace")
+    quant = None
+    requested_device = cfg.get("device", "auto")
+    if requested_device == "tpu":
+        _require_tpu(torch)
+        _require_tpu_transformers_version(transformers_module)
+        if cfg["bits"] not in (16, 32):
+            raise ShikhiError("TPU training currently supports only 16-bit BF16 and 32-bit FP32 in Shikhi")
+    if requested_device == "gpu" and not torch.cuda.is_available():
+        raise ShikhiError("GPU was requested but CUDA is not available")
+    if requested_device == "cpu" and cfg["bits"] in (4, 8, 16):
+        raise ShikhiError("CPU training currently supports 32-bit FP32 only")
+    if cfg["bits"] in (4, 8):
+        if not torch.cuda.is_available():
+            raise ShikhiError(f"{cfg['bits']}-bit bitsandbytes training requires a supported CUDA environment")
+    if cfg["bits"] == 16 and requested_device not in ("tpu",) and not torch.cuda.is_available():
+        raise ShikhiError("16-bit training requires a supported CUDA or TPU environment; use bits 32 for CPU training")
+    if cfg["bits"] == 4:
+        compute_dtype = torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float16
+        quant = BitsAndBytesConfig(load_in_4bit=True, bnb_4bit_compute_dtype=compute_dtype)
+    elif cfg["bits"] == 8:
+        quant = BitsAndBytesConfig(load_in_8bit=True)
+    try:
+        tokenizer = AutoTokenizer.from_pretrained(st.model_id)
+        if tokenizer.pad_token is None:
+            if tokenizer.eos_token is None:
+                raise ShikhiError("model tokenizer has neither a pad token nor an EOS token")
+            tokenizer.pad_token = tokenizer.eos_token
+        model_kwargs = {"quantization_config": quant, "device_map": "tpu" if requested_device == "tpu" else ("cpu" if requested_device == "cpu" else "auto")}
+        if cfg["bits"] == 16:
+            model_kwargs["torch_dtype"] = torch.bfloat16 if requested_device == "tpu" else torch.float16
+        elif cfg["bits"] == 32:
+            model_kwargs["torch_dtype"] = torch.float32
+        model = AutoModelForCausalLM.from_pretrained(st.model_id, **model_kwargs)
+        if cfg["bits"] in (4, 8):
+            model = prepare_model_for_kbit_training(model)
+        target_modules = _find_lora_target_modules(model)
+        lora = LoraConfig(r=cfg["lora"], lora_alpha=cfg["lora"] * 2,
+                          lora_dropout=0.05, bias="none", task_type="CAUSAL_LM",
+                          target_modules=target_modules)
+        model = get_peft_model(model, lora)
+        max_length = 1024
+        texts = [_training_text(row) for row in rows]
+        tokenized = tokenizer(texts, truncation=True, max_length=max_length, padding=False)
+        train_dataset = Dataset.from_dict(tokenized)
+        if len(train_dataset) == 0:
+            raise ShikhiError("tokenisation produced no training examples")
+        checkpoint_dir.mkdir(parents=True, exist_ok=True)
+        use_bf16 = bool(requested_device == "tpu" and cfg["bits"] == 16) or bool(torch.cuda.is_available() and cfg["bits"] in (4, 8)
+                        and torch.cuda.is_bf16_supported())
+        use_fp16 = bool(torch.cuda.is_available() and not use_bf16
+                        and cfg["bits"] in (4, 8, 16) and requested_device != "tpu")
+        training_args = TrainingArguments(
+            output_dir=str(checkpoint_dir), num_train_epochs=cfg["epochs"],
+            per_device_train_batch_size=cfg["batch"], learning_rate=cfg["lr"],
+            fp16=use_fp16, bf16=use_bf16,
+            logging_steps=10, save_strategy="no", report_to=[],
+            remove_unused_columns=False)
+        collator = DataCollatorForLanguageModeling(tokenizer=tokenizer, mlm=False)
+        trainer = Trainer(model=model, args=training_args, train_dataset=train_dataset,
+                          data_collator=collator)
+        trainer.train()
+        adapter_dir.mkdir(parents=True, exist_ok=False)
+        model.save_pretrained(adapter_dir)
+        tokenizer.save_pretrained(adapter_dir)
+        metadata = {"base_model": st.model_id, "config": cfg, "examples": len(rows),
+                    "target_modules": target_modules,
+                    "evaluation_note": "Exact match and token F1 are simple text-overlap metrics, not semantic quality scores."}
+        (adapter_dir / "shikhi_model.json").write_text(json.dumps(metadata, indent=2), encoding="utf-8")
+        st.adapter_dir = str(adapter_dir)
+        st.runtime_model, st.runtime_tokenizer = model, tokenizer
+        st.steps.append(("TRAINED", f"LoRA adapter saved to {adapter_dir}"))
+    except ShikhiError:
+        raise
+    except Exception as exc:
+        raise ShikhiError(f"training failed: {exc}") from exc
+
+def main(argv=None):
+    argv = list(sys.argv[1:] if argv is None else argv)
+    # Explicit, discoverable command form: `shikhi run program.ai`.
+    # The shorter legacy form `shikhi program.ai` remains supported.
+    if argv and argv[0].lower() == "run":
+        argv.pop(0)
+
+    parser = argparse.ArgumentParser(
+        prog="shikhi",
+        description=f"Shikhi v{VERSION} — bilingual English/Bangla AI program runner",
+        epilog="Examples: shikhi run test.ai | shikhi run test.ai --plan | shikhi run test.ai --check",
+    )
+    parser.add_argument("--version", action="version", version=f"Shikhi {VERSION}")
+    parser.add_argument("program", help="path to a .ai program")
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--plan", action="store_true", help="preview without training or network calls")
+    group.add_argument("--check", action="store_true", help="syntax check only; no file or model access")
+    args = parser.parse_args(argv)
+
+    program_path = Path(args.program)
+    if program_path.suffix.lower() != ".ai":
+        parser.error(f'expected a Shikhi .ai program, got "{program_path.name}"')
+    try:
+        with program_path.open(encoding="utf-8") as handle:
+            program_text = handle.read()
+        run(program_text, dry_run=args.plan, check_only=args.check)
+    except (OSError, ShikhiError) as exc:
+        parser.exit(1, f"{exc}\\n")
+
+
+if __name__ == "__main__":
+    main()

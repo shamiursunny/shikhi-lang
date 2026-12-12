@@ -1,0 +1,4 @@
+# Requires BitNet.cpp and BITNET_RUNNER pointing to run_inference.py.
+# 1.58-bit means ternary weights, not literal binary 1-bit weights.
+lowbit "models/bitnet-b1.58.gguf" precision 1.58 backend bitnet device cpu
+talk "Explain the purpose of this model."

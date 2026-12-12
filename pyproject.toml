@@ -1,0 +1,47 @@
+[build-system]
+requires = ["setuptools>=61", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "shikhi-lang"
+version = "0.2.1"
+description = "A bilingual English/Bangla mini-language for AI model workflows"
+readme = "README.md"
+requires-python = ">=3.10"
+authors = [{ name = "Shamiur Rashid Sunny" }]
+keywords = ["DSL", "AI", "Bangla", "Bengali", "machine-learning", "fine-tuning"]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Environment :: Console",
+  "Intended Audience :: Developers",
+  "Natural Language :: English",
+  "Natural Language :: Bengali",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
+
+[project.scripts]
+shikhi = "shikhi:main"
+
+[project.optional-dependencies]
+train = [
+  "torch>=2.2",
+  "transformers>=4.45",
+  "peft>=0.13",
+  "datasets>=3.0",
+  "accelerate>=1.0",
+]
+quantization = ["bitsandbytes>=0.44"]
+lowbit-cpu = ["llama-cpp-python>=0.3.0"]
+# For GPU inference, install a llama-cpp-python build compiled for the local CUDA toolchain.
+dev = ["build>=1.2", "pytest>=8.0"]
+
+[tool.setuptools]
+py-modules = ["shikhi"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+python_files = ["test_*.py"]

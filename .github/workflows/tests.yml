@@ -1,0 +1,38 @@
+name: Shikhi tests
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.10", "3.11", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Compile source
+        run: python -m py_compile shikhi.py tpu_smoke_test.py tests/*.py
+      - name: Run unit tests
+        run: python -m unittest discover -s tests -p "test_*.py" -v
+      - name: Check example syntax
+        run: python shikhi.py run examples/test.ai --check
+      - name: Check low-bit example syntax
+        run: |
+          python shikhi.py run examples/lowbit_2bit_cpu.ai --check
+          python shikhi.py run examples/lowbit_2bit_gpu.ai --check
+          python shikhi.py run examples/lowbit_158_cpu.ai --check
+          python shikhi.py run examples/tpu_bf16.ai --check
+      - name: Preview example
+        run: python shikhi.py run examples/test.ai --plan
+      - name: Run mocked training simulations
+        run: python simulate_shikhi.py
+      - name: Run mocked low-bit inference matrix
+        run: python simulate_lowbit.py

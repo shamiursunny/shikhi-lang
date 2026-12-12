@@ -1,0 +1,294 @@
+# Shikhi
+
+**Shikhi** is an experimental bilingual English/Bangla domain-specific language for describing AI data, fine-tuning, evaluation, inference and adapter publishing workflows. Shikhi programs use the `.ai` file extension.
+
+> **Status: Alpha / experimental.** Syntax, data handling, preview mode and mocked training control flow have automated tests. Real model fine-tuning and GPU/quantisation compatibility have not yet been validated end to end. Do not treat the current version as production-ready.
+
+## Run a `.ai` program
+
+The installed command is `shikhi`. The recommended command form is:
+
+```bash
+shikhi run test.ai
+```
+
+You can also use a path, for example:
+
+```bash
+shikhi run examples/test.ai
+```
+
+The shorter legacy form remains supported:
+
+```bash
+shikhi examples/test.ai
+```
+
+`run` is a subcommand of `shikhi`; this avoids claiming a global operating-system command named `run`, which may conflict with other tools.
+
+## Install
+
+Python 3.10 or newer is required.
+
+```bash
+git clone https://github.com/shamiursunny/shikhi-lang.git
+cd shikhi-lang
+python -m venv .venv
+```
+
+Activate the environment:
+
+**Windows PowerShell**
+```powershell
+.venv\\Scripts\\Activate.ps1
+```
+
+**macOS / Linux**
+```bash
+source .venv/bin/activate
+```
+
+Install the Shikhi command:
+
+```bash
+python -m pip install --upgrade pip
+python -m pip install -e .
+```
+
+Confirm installation:
+
+```bash
+shikhi --version
+shikhi --help
+```
+
+## Safe first run
+
+Run syntax validation first:
+
+```bash
+shikhi run examples/test.ai --check
+```
+
+Then preview the program:
+
+```bash
+shikhi run examples/test.ai --plan
+```
+
+`--check` parses the program only. `--plan` loads referenced local data and shows the intended operations, but does not train a model, call an AI provider, or publish files.
+
+**Important:** Running without `--plan` executes real operations. The example program attempts to download `distilgpt2`, train a LoRA adapter and publish it. Do not run it live until you have reviewed the code, have adequate disk space and compute, and intend to perform model training.
+
+## Optional training dependencies
+
+Install the training stack only when you are ready to fine-tune a model:
+
+```bash
+python -m pip install -e ".[train]"
+```
+
+For 4-bit or 8-bit quantisation, install the optional quantisation dependency in a compatible CUDA environment:
+
+```bash
+python -m pip install -e ".[train,quantization]"
+```
+
+Compatibility depends on the model architecture, Python, PyTorch, Transformers, PEFT, CUDA and BitsAndBytes versions. CPU training should use `bits 32`; the current implementation does not support CPU 4-bit/8-bit training.
+
+## Google Cloud TPU support (early / hardware validation required)
+
+Shikhi 0.2.1 adds an explicit TPU selection path for standard Hugging Face
+LoRA training and inference using TorchTPU. The first supported Shikhi target
+is a provisioned Google Cloud TPU VM. Install the TorchTPU runtime using the
+official instructions for your TPU VM; the documented package is `torch_tpu`.
+
+Use a supported Linux TPU VM and follow the official TorchTPU installation
+instructions. The documented installation sequence separates the CPU PyTorch
+wheel from the TPU backend; do not install the generic CUDA PyTorch wheel on a
+TPU VM:
+
+```bash
+python -m pip install --upgrade pip
+python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+python -m pip install torch_tpu
+python -m pip install -e .
+python -m pip install "transformers>=5.0" peft datasets accelerate
+```
+
+Use Transformers 5.x or newer for the explicit TPU device-mapping path, and use the Python version and wheel combination supported by the TorchTPU release
+on your selected TPU VM. The commands above are the documented package sequence,
+not a guarantee that every model dependency version is mutually compatible.
+
+Run the small TPU smoke test before using a model:
+
+```bash
+python tpu_smoke_test.py
+```
+
+Example training program:
+
+```ai
+mission "TPU BF16 fine-tuning smoke test"
+knowledge "examples/sample_qa.csv" named trainset
+brain "distilgpt2"
+teach brain with trainset epochs 1 lora 8 bits 16 device tpu
+```
+
+The `device tpu` option is fail-fast: Shikhi probes a TPU tensor operation and
+raises an error if the TPU runtime is missing or unusable. It does not silently
+fall back to CPU. For TPU inference, Shikhi explicitly requests `device_map="tpu"`
+and leaves generation inputs on CPU, following Hugging Face's TPU guidance.
+
+**Precision status:** The complete requested precision list is not yet
+available on TPU. Current support boundaries are:
+
+| Precision | TPU status in Shikhi | Notes |
+|---|---|---|
+| 1-bit binary | Not implemented | No binary model format or TPU kernel is included. |
+| 1.58-bit ternary | Not implemented on TPU | Existing BitNet.cpp route is CPU-only. |
+| 2-bit | Not implemented on TPU | Existing GGUF/llama.cpp route is CPU or CUDA GPU. |
+| 4-bit | Rejected on TPU | Existing bitsandbytes path is CUDA-oriented. |
+| 8-bit | Rejected on TPU | Existing bitsandbytes path is CUDA-oriented. |
+| 16-bit | Initial TPU path | BF16 standard weights; requires hardware/model validation. |
+| 32-bit | Initial TPU path | FP32 standard weights; requires hardware/model validation. |
+
+Do not interpret the 16/32-bit routing as a certification for every model or
+Trainer/PEFT combination. Existing 2-bit and 1.58-bit paths remain separate
+CPU/CUDA routes; they are not TPU implementations.
+
+The automated test suite can test parser behaviour, fail-fast logic and mocked
+routing without TPU hardware. It cannot certify real TPU training, inference,
+model compatibility, speed or memory use. A successful run on a provisioned
+TPU VM is still required for hardware validation. See the official
+[PyTorch TPU installation guide](https://docs.pytorch.org/get-started/additional-platforms/)
+and [Hugging Face TPU guide](https://huggingface.co/docs/transformers/main/google_tpu).
+
+## Example Shikhi program
+
+```ai
+mission "Bangla help desk"
+
+knowledge "data.csv" named mydata
+divide mydata 80/20 into trainset, testset
+
+brain "organisation/model-name"
+teach brain with trainset epochs 3 lora 16 bits 32
+
+quiz brain on testset
+talk "আপনি কীভাবে সাহায্য করতে পারেন?"
+publish brain to "my_assistant"
+```
+
+A training CSV should contain `instruction` and `output` columns. A plain text dataset may contain one `text` column, but evaluation (`quiz`) requires `instruction` and `output`.
+
+## Bilingual command keywords
+
+| English | Bangla | Purpose |
+|---|---|---|
+| `mission` | `লক্ষ্য` | Set the project goal |
+| `knowledge` | `তথ্য` | Load a dataset |
+| `divide` | `ভাগ` | Split a dataset |
+| `brain` | `মস্তিষ্ক` | Select a base model |
+| `teach` | `শেখাও` | Fine-tune a model |
+| `quiz` | `পরীক্ষা` | Evaluate model answers |
+| `publish` | `প্রকাশ` | Copy a trained adapter |
+| `talk` | `কথা` | Ask the trained model |
+| `show` | `দেখাও` | Inspect interpreter state |
+| `help` | `সাহায্য` | Show command help |
+
+## Push this project to GitHub
+
+Create a new, empty repository named `shikhi-lang` under your GitHub account. Do not initialise it with a README, `.gitignore` or licence because those files are already managed in this local project.
+
+From the project directory, run:
+
+```bash
+git init -b main
+git add .
+git status
+git commit -m "Initial Shikhi 0.2.1 project"
+git remote add origin https://github.com/shamiursunny/shikhi-lang.git
+git push -u origin main
+```
+
+If your GitHub username or repository name differs, replace the remote URL with your repository's HTTPS or SSH URL. GitHub may ask you to authenticate in a browser or through your configured Git credential manager.
+
+After pushing, open the repository's **Actions** tab and confirm that the `Shikhi tests` workflow passes on Python 3.10, 3.11 and 3.12. Do not create a release tag until the workflow is green and you have selected a project licence.
+
+For a later update:
+
+```bash
+git add .
+git status
+git commit -m "Describe the change"
+git push
+```
+
+## Test the project
+
+From the repository root:
+
+```bash
+python -m unittest discover -s tests -p "test_*.py" -v
+python simulate_shikhi.py
+python -m py_compile shikhi.py tests/test_shikhi.py
+shikhi run examples/test.ai --check
+shikhi run examples/test.ai --plan
+```
+
+The unit tests use the Python standard library and mocks. They do not download model weights or prove real GPU training quality.
+
+## Current limitations
+
+- Real model training has not been validated end to end in this project environment.
+- Model architectures may require custom LoRA target modules.
+- `quiz` reports exact-match and token-overlap F1, which are simple text metrics, not semantic quality scores.
+- A separately published adapter cannot yet be reopened in a new Shikhi process through a dedicated `load` command.
+- Provider-generated datasets and programs require network access and should be reviewed before use.
+- Shikhi is an alpha project; avoid using it for production or safety-critical workloads.
+
+## Licence
+
+No open-source licence has been selected yet. Until the owner adds a licence, normal copyright restrictions apply and downstream reuse rights are not granted.
+
+
+## Low-bit inference (experimental)
+
+Shikhi 0.2.1 adds a separate low-bit **inference** route. It does not claim that
+ordinary LoRA fine-tuning supports 1-bit or 2-bit weights, and it does not
+quantise a model for you. Supply a model that has already been quantised by a
+compatible toolchain.
+
+### 2-bit GGUF with llama.cpp (CPU or CUDA-enabled GPU)
+
+```ai
+lowbit "models/my-2bit-model.gguf" precision 2 backend llamacpp device cpu
+ talk "Explain this model's task."
+```
+
+Use `device gpu` only with a `llama-cpp-python` build that has GPU offload
+support. The selected model must actually be a compatible 2-bit GGUF quant;
+Shikhi currently checks the GGUF extension and delegates tensor/quantisation
+validation to llama.cpp. A successful load is the runtime compatibility test.
+
+Install CPU bindings with `pip install 'shikhi-lang[lowbit-cpu]'`. For GPU,
+install a `llama-cpp-python` wheel/build compiled for the CUDA version and GPU
+architecture on the target machine; the generic CPU extra is not sufficient.
+
+### 1.58-bit BitNet (CPU)
+
+```ai
+lowbit "models/bitnet-b1.58-model.gguf" precision 1.58 backend bitnet device cpu
+talk "Explain this model's task."
+```
+
+Install and build Microsoft's BitNet.cpp separately, then set `BITNET_RUNNER`
+to the absolute path of its `run_inference.py`. This is **1.58-bit ternary
+weights**, not literal binary 1-bit weights. The documented BitNet runner does
+not expose a portable GPU device selector, so Shikhi deliberately rejects
+`device gpu` for this backend rather than pretending GPU execution occurred.
+
+The current `teach ... bits N` fine-tuning path remains limited to 4, 8, 16 and
+32 bits. Low-bit inference is separate. Simulation and mocked tests do not
+prove real model quality, actual GPU execution, memory use or throughput.

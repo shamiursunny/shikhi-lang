@@ -1,0 +1,3 @@
+# Requires a compatible 2-bit GGUF model and llama-cpp-python CPU build.
+lowbit "models/my-2bit-q2.gguf" precision 2 backend llamacpp device cpu
+talk "Explain the purpose of this model."

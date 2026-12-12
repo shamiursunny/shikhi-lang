@@ -1,0 +1,16 @@
+# Shikhi example program.
+# Start safely with: shikhi run examples/test.ai --plan
+
+mission "A small Shikhi demonstration"
+
+knowledge "examples/sample_qa.csv" named mydata
+divide mydata 75/25 into trainset, testset
+
+brain "distilgpt2"
+teach brain with trainset epochs 1 lora 8 bits 32
+
+quiz brain on testset
+talk "What file extension does Shikhi use?"
+
+# Publishing copies the trained adapter into this folder.
+publish brain to "my_shikhi_assistant"

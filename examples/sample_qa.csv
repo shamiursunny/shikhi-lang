@@ -1,0 +1,5 @@
+instruction,output
+What is Shikhi?,Shikhi is a bilingual English and Bangla AI program language.
+What file extension does Shikhi use?,Shikhi programs use the .ai file extension.
+How do I preview a program?,Use shikhi run test.ai --plan to preview without training or network calls.
+How do I check syntax?,Use shikhi run test.ai --check to validate syntax only.

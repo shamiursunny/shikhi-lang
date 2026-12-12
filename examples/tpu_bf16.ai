@@ -1,0 +1,4 @@
+mission "TPU BF16 fine-tuning smoke test"
+knowledge "examples/sample_qa.csv" named trainset
+brain "distilgpt2"
+teach brain with trainset epochs 1 lora 8 bits 16 device tpu
