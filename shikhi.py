@@ -1386,6 +1386,26 @@ def real_train(st):
         raise ShikhiError("training data is empty")
     adapter_dir = Path(".shikhi") / "trained_adapter"
     checkpoint_dir = Path(".shikhi") / "checkpoints"
+    world_size = int(os.environ.get("WORLD_SIZE", "1"))
+    rank = int(os.environ.get("RANK", "0"))
+    local_rank = int(os.environ.get("LOCAL_RANK", "0"))
+    distributed = world_size > 1
+    owns_process_group = False
+    if distributed:
+        if not torch.cuda.is_available():
+            raise ShikhiError("single-node DDP requires CUDA")
+        if local_rank >= torch.cuda.device_count():
+            raise ShikhiError(f"LOCAL_RANK={local_rank} exceeds visible CUDA devices")
+        torch.cuda.set_device(local_rank)
+        if not torch.distributed.is_initialized():
+            torch.distributed.init_process_group(backend="nccl", init_method="env://")
+            owns_process_group = True
+
+    def _ddp_barrier():
+        if distributed and torch.distributed.is_available() and torch.distributed.is_initialized():
+            torch.distributed.barrier()
+
+    is_global_main = rank == 0
     if adapter_dir.exists():
         raise ShikhiError(f"training output {adapter_dir} already exists; move it or choose a fresh workspace")
     quant = None
@@ -1415,7 +1435,14 @@ def real_train(st):
             if tokenizer.eos_token is None:
                 raise ShikhiError("model tokenizer has neither a pad token nor an EOS token")
             tokenizer.pad_token = tokenizer.eos_token
-        model_kwargs = {"quantization_config": quant, "device_map": "tpu" if requested_device == "tpu" else ("cpu" if requested_device == "cpu" else "auto")}
+        # In torchrun mode each process owns one complete model replica on its
+        # LOCAL_RANK device. Do not let device_map="auto" shard across the node.
+        model_device_map = (
+            None if distributed else
+            ("tpu" if requested_device == "tpu" else
+             ("cpu" if requested_device == "cpu" else "auto"))
+        )
+        model_kwargs = {"quantization_config": quant, "device_map": model_device_map}
         if cfg["bits"] == 16:
             model_kwargs["torch_dtype"] = torch.bfloat16 if requested_device == "tpu" else torch.float16
         elif cfg["bits"] == 32:
@@ -1433,24 +1460,65 @@ def real_train(st):
                                            for key in ("input_ids", "attention_mask", "labels")})
         if len(train_dataset) == 0:
             raise ShikhiError("tokenisation produced no training examples")
-        checkpoint_dir.mkdir(parents=True, exist_ok=True)
         manifest_path = checkpoint_dir / "run_manifest.json"
-        manifest = _experiment_manifest(st.model_id, cfg, rows,
-                                         st.datasets.get(cfg.get("validation")) if cfg.get("validation") else None)
-        complete_checkpoints = [item for item in checkpoint_dir.glob("checkpoint-*")
-                                if item.is_dir() and (item / "trainer_state.json").is_file()]
-        if manifest_path.is_file():
+        manifest = _experiment_manifest(
+            st.model_id, cfg, rows,
+            st.datasets.get(cfg.get("validation")) if cfg.get("validation") else None,
+        )
+        # Rank 0 alone creates shared checkpoint metadata. It publishes setup
+        # status so all workers either proceed together or fail together.
+        setup_status = checkpoint_dir / "ddp_setup_status.json"
+        setup_error = None
+        if is_global_main:
             try:
-                previous_manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-            except (OSError, json.JSONDecodeError) as exc:
-                raise ShikhiError(f"checkpoint manifest is unreadable: {exc}") from exc
-            if previous_manifest != manifest and complete_checkpoints:
-                raise ShikhiError("checkpoint workspace belongs to a different model, dataset or training configuration; move .shikhi/checkpoints to a new workspace before starting")
-        elif complete_checkpoints:
-            raise ShikhiError("cannot safely auto-resume checkpoints without a Shikhi run manifest; move the old checkpoint directory or use a fresh workspace")
-        if complete_checkpoints and cfg["resume"] == "none":
-            raise ShikhiError("checkpoint files already exist; move .shikhi/checkpoints to a fresh workspace before using resume none")
-        manifest_path.write_text(json.dumps(manifest, indent=2, ensure_ascii=False), encoding="utf-8")
+                checkpoint_dir.mkdir(parents=True, exist_ok=True)
+                complete_checkpoints = [
+                    item for item in checkpoint_dir.glob("checkpoint-*")
+                    if item.is_dir() and (item / "trainer_state.json").is_file()
+                ]
+                if manifest_path.is_file():
+                    try:
+                        previous_manifest = json.loads(
+                            manifest_path.read_text(encoding="utf-8")
+                        )
+                    except (OSError, json.JSONDecodeError) as exc:
+                        raise ShikhiError(
+                            f"checkpoint manifest is unreadable: {exc}"
+                        ) from exc
+                    if previous_manifest != manifest and complete_checkpoints:
+                        raise ShikhiError(
+                            "checkpoint workspace belongs to a different model, dataset or training configuration; move .shikhi/checkpoints to a new workspace before starting"
+                        )
+                elif complete_checkpoints:
+                    raise ShikhiError(
+                        "cannot safely auto-resume checkpoints without a Shikhi run manifest; move the old checkpoint directory or use a fresh workspace"
+                    )
+                if complete_checkpoints and cfg["resume"] == "none":
+                    raise ShikhiError(
+                        "checkpoint files already exist; move .shikhi/checkpoints to a fresh workspace before using resume none"
+                    )
+                manifest_path.write_text(
+                    json.dumps(manifest, indent=2, ensure_ascii=False),
+                    encoding="utf-8",
+                )
+            except Exception as exc:
+                setup_error = repr(exc)
+            setup_status.write_text(
+                json.dumps({"error": setup_error}), encoding="utf-8"
+            )
+        _ddp_barrier()
+        if setup_status.is_file():
+            setup_result = json.loads(setup_status.read_text(encoding="utf-8"))
+            if setup_result.get("error"):
+                raise ShikhiError(
+                    f"distributed checkpoint setup failed: {setup_result['error']}"
+                )
+        elif distributed:
+            raise ShikhiError("rank 0 did not publish distributed checkpoint setup status")
+        complete_checkpoints = [
+            item for item in checkpoint_dir.glob("checkpoint-*")
+            if item.is_dir() and (item / "trainer_state.json").is_file()
+        ]
         valid_dataset = None
         validation_name = cfg.get("validation")
         if validation_name:
@@ -1474,7 +1542,8 @@ def real_train(st):
             gradient_accumulation_steps=cfg["grad_accum"],
             save_strategy="steps", save_steps=effective_save_steps,
             save_total_limit=cfg["keep_checkpoints"], report_to=[],
-            remove_unused_columns=False, seed=cfg["seed"])
+            remove_unused_columns=False, seed=cfg["seed"],
+            **({"ddp_find_unused_parameters": False} if distributed else {}))
         if valid_dataset is not None:
             training_kwargs["eval_strategy"] = "steps"
             training_kwargs["eval_steps"] = effective_save_steps
@@ -1520,10 +1589,11 @@ def real_train(st):
                 validation_metrics["perplexity"] = math.exp(float(validation_metrics["eval_loss"]))
             except (OverflowError, ValueError, TypeError):
                 validation_metrics["perplexity"] = None
-        adapter_dir.mkdir(parents=True, exist_ok=False)
-        model.save_pretrained(adapter_dir)
-        tokenizer.save_pretrained(adapter_dir)
-        metadata = {"shikhi_version": VERSION, "base_model": st.model_id, "config": cfg, "examples": len(rows),
+        if is_global_main:
+            adapter_dir.mkdir(parents=True, exist_ok=False)
+            model.save_pretrained(adapter_dir)
+            tokenizer.save_pretrained(adapter_dir)
+            metadata = {"shikhi_version": VERSION, "base_model": st.model_id, "config": cfg, "examples": len(rows),
                     "validation_examples": len(st.datasets.get(cfg.get("validation"), [])) if cfg.get("validation") else 0,
                     "dataset_sha256": hashlib.sha256(json.dumps(rows, ensure_ascii=False, sort_keys=True, default=str).encode("utf-8")).hexdigest(),
                     "dataset_source": st.sources.get(cfg["data"]),
@@ -1534,10 +1604,15 @@ def real_train(st):
                     "target_modules": target_modules, "effective_save_steps": effective_save_steps, "training_metrics": training_metrics,
                     "validation_metrics": validation_metrics,
                     "evaluation_note": "Exact match and token F1 are simple text-overlap metrics, not semantic quality scores."}
-        (adapter_dir / "shikhi_model.json").write_text(json.dumps(metadata, indent=2), encoding="utf-8")
+            (adapter_dir / "shikhi_model.json").write_text(
+                json.dumps(metadata, indent=2), encoding="utf-8"
+            )
+        _ddp_barrier()
         st.adapter_dir = str(adapter_dir)
         st.runtime_model, st.runtime_tokenizer = model, tokenizer
         st.steps.append(("TRAINED", f"LoRA adapter saved to {adapter_dir}"))
+        if owns_process_group and torch.distributed.is_initialized():
+            torch.distributed.destroy_process_group()
     except ShikhiError:
         raise
     except Exception as exc:
