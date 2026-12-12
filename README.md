@@ -2,7 +2,7 @@
 
 **Shikhi** is an experimental bilingual English/Bangla domain-specific language for describing AI data, fine-tuning, evaluation, inference and adapter publishing workflows. Shikhi programs use the `.ai` file extension.
 
-> **Project status: Alpha.** The maintainer has reported successful testing on selected Kaggle GPU and TPU workflows, but the exact Kaggle TPU backend/runtime has not been independently established in this repository. The current Shikhi TPU implementation targets `torch_tpu` on a provisioned Google Cloud TPU VM; Kaggle's PyTorch/XLA runtime is a different backend and is not currently supported by Shikhi 0.3.0. See the hardware-specific guide below. GitHub Actions runs deterministic unit tests and mocked simulations; these are not physical-device tests.
+> **Project status: Alpha.** The maintainer has reported that Shikhi works in a Kaggle environment, but the exact accelerator, model, precision and runtime details have not been independently recorded here. This README therefore documents Kaggle GPU as the supported Shikhi accelerator path and clearly marks Kaggle TPU as unsupported by the current backend. Shikhi 0.3.0's TPU implementation targets `torch_tpu` on a provisioned Google Cloud TPU VM; Kaggle's PyTorch/XLA runtime is different. GitHub Actions runs deterministic unit tests and mocked simulations; these are not physical-device tests.
 
 ## Run a `.ai` program
 
@@ -553,26 +553,20 @@ A training CSV should contain `instruction` and `output` columns. A plain text d
 | `show` | `দেখাও` | Inspect interpreter state |
 | `help` | `সাহায্য` | Show command help |
 
-## Push this project to GitHub
+## Update the existing GitHub repository
 
-Create a new, empty repository named `shikhi-lang` under your GitHub account. Do not initialise it with a README, `.gitignore` or licence because those files are already managed in this local project.
+This project already has a GitHub repository: [shamiursunny/shikhi-lang](https://github.com/shamiursunny/shikhi-lang). Do not run `git init` or create a second remote when updating an existing clone.
 
-From the project directory, run:
+From your existing local repository, first confirm the current branch and remote:
 
 ```bash
-git init -b main
-git add .
 git status
-git commit -m "Initial Shikhi 0.2.1 project"
-git remote add origin https://github.com/shamiursunny/shikhi-lang.git
-git push -u origin main
+git branch --show-current
+git remote -v
+git pull --ff-only origin main
 ```
 
-If your GitHub username or repository name differs, replace the remote URL with your repository's HTTPS or SSH URL. GitHub may ask you to authenticate in a browser or through your configured Git credential manager.
-
-After pushing, open the repository's **Actions** tab and confirm that the `Shikhi tests` workflow passes on Python 3.10, 3.11 and 3.12. Do not create a release tag until the workflow is green and you have selected a project licence.
-
-For a later update:
+Make your changes, then review and push them:
 
 ```bash
 git add .
@@ -580,6 +574,15 @@ git status
 git commit -m "Describe the change"
 git push
 ```
+
+For a fresh local checkout, use:
+
+```bash
+git clone https://github.com/shamiursunny/shikhi-lang.git
+cd shikhi-lang
+```
+
+Shikhi 0.3.0 is already released. Do not reuse the initial-project commit message or create a new release tag for ordinary documentation updates. Check the repository's **Actions** tab after pushing and verify the workflow result for the commit you actually pushed.
 
 ## Test the project
 
@@ -613,7 +616,7 @@ This project is proprietary software. See the [LICENSE](LICENSE) file for full t
 
 ## Low-bit inference (experimental)
 
-Shikhi 0.2.1 adds a separate low-bit **inference** route. It does not claim that
+Shikhi 0.3.0 includes a separate low-bit **inference** route. It does not claim that
 ordinary LoRA fine-tuning supports 1-bit or 2-bit weights, and it does not
 quantise a model for you. Supply a model that has already been quantised by a
 compatible toolchain.
