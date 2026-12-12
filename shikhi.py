@@ -366,7 +366,7 @@ def _training_text(row):
     """Readable fallback format for instruction/response and plain-text records."""
     if "instruction" in row and "output" in row:
         extra = row.get("input", "")
-        prompt = f"### Instruction:\\n{row.get('instruction', '')}\\n{extra}\\n\\n### Response:\\n"
+        prompt = f"### Instruction:\n{row.get('instruction', '')}\n{extra}\n\n### Response:\n"
         return prompt + str(row.get("output", ""))
     if "text" in row:
         return str(row["text"])
@@ -380,7 +380,7 @@ def _tokenize_supervised_rows(tokenizer, rows, max_length=1024):
         if "instruction" in row and "output" in row:
             user_text = str(row["instruction"])
             if str(row.get("input", "")).strip():
-                user_text += "\\n\\n" + str(row["input"])
+                user_text += "\n\n" + str(row["input"])
             messages = []
             if str(row.get("system", "")).strip():
                 messages.append({"role": "system", "content": str(row["system"])})
@@ -400,7 +400,7 @@ def _tokenize_supervised_rows(tokenizer, rows, max_length=1024):
                 if hasattr(prompt_ids, "tolist"):
                     prompt_ids = prompt_ids.tolist()
             else:
-                prompt_text = f"### Instruction:\\n{user_text}\\n\\n### Response:\\n"
+                prompt_text = f"### Instruction:\n{user_text}\n\n### Response:\n"
                 full_text = prompt_text + str(row["output"])
                 if getattr(tokenizer, "eos_token", None):
                     full_text += tokenizer.eos_token
@@ -654,7 +654,7 @@ def do_talk(st, args):
     # Prefer the explicitly configured low-bit inference backend when present.
     # Otherwise retain the standard trained-adapter inference path.
     answer = lowbit_generate(st, question) if st.lowbit_config else generate_answer(st, question)
-    st.steps.append(("TALK", f"question: {question}\\nanswer: {answer}"))
+    st.steps.append(("TALK", f"question: {question}\nanswer: {answer}"))
 
 def do_show(st, args):
     what = args["text"].strip()
@@ -1226,7 +1226,7 @@ def main(argv=None):
             program_text = handle.read()
         run(program_text, dry_run=args.plan, check_only=args.check)
     except (OSError, ShikhiError) as exc:
-        parser.exit(1, f"{exc}\\n")
+        parser.exit(1, f"{exc}\n")
 
 
 if __name__ == "__main__":
