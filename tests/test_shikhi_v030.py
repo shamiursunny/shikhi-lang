@@ -81,7 +81,7 @@ class DataPreparation030Tests(unittest.TestCase):
         tokenizer = TinyTokenizer()
         rows = [{"instruction": "What is Shikhi?", "input": "Context", "output": "A language"}]
         item = shikhi._tokenize_supervised_rows(tokenizer, rows, max_length=100)[0]
-        self.assertEqual(item["input_ids"], item["attention_mask"])
+        self.assertEqual(item["attention_mask"], [1] * len(item["input_ids"]))
         masked = [value for value in item["labels"] if value == -100]
         targets = [value for value in item["labels"] if value != -100]
         self.assertTrue(masked)
