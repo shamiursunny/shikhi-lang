@@ -62,7 +62,8 @@ class FakeTrainer:
     def __init__(self, **kwargs):
         self.kwargs = kwargs
 
-    def train(self):
+    def train(self, **kwargs):
+        self.train_kwargs = kwargs
         return {"train_loss": 0.1}
 
 
