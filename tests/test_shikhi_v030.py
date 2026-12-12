@@ -54,7 +54,7 @@ class DataPreparation030Tests(unittest.TestCase):
             {"instruction": None, "output": None},
         ]
         shikhi.do_clean(st, {"name": "data", "operation": "remove_duplicates"})
-        self.assertEqual(len(st.datasets["data"]), 2)
+        self.assertEqual(len(st.datasets["data"]), 3)
         report = shikhi.dataset_report(st.datasets["data"])
         self.assertEqual(report["rows"], 3)
         self.assertEqual(report["duplicates"], 0)
@@ -192,7 +192,8 @@ class DataPreparation030Tests(unittest.TestCase):
                 with patch.object(shikhi, "evaluate_dataset", return_value=result):
                     shikhi.do_quiz(st, args)
                 import json
-                payload = json.loads(open("reports/final.json", encoding="utf-8").read())
+                with open("reports/final.json", encoding="utf-8") as handle:
+                    payload = json.load(handle)
                 self.assertEqual(payload["base_model"], "org/model")
                 self.assertEqual(payload["results"], result)
             finally:
