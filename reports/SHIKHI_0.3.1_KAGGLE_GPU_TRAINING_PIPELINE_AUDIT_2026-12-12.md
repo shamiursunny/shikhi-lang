@@ -749,7 +749,7 @@ The adapter directory contained `adapter_config.json`, `adapter_model.safetensor
 
 ## C2. Next test harness
 
-Added `tests/kaggle_ddp_production_qualification.py`. It creates isolated synthetic data, launches one `torchrun` worker per visible GPU, instruments the actual Transformers Trainer wrapper in each rank, records rank/process-group/training evidence, checks adapter artifacts, and writes JSON summaries.
+Added `tests/kaggle_ddp_production_qualification.py`. It creates isolated synthetic data, launches one `torchrun` worker per visible GPU on a single host, instruments the actual Transformers Trainer wrapper in each rank, records rank/process-group/training evidence, checks adapter artifacts, and writes JSON summaries. The script is intentionally limited to single-node multi-GPU DDP; it contains no multi-node launcher or setup workflow.
 
 Run the single-node Kaggle test from the repository root:
 
@@ -757,13 +757,11 @@ Run the single-node Kaggle test from the repository root:
 python tests/kaggle_ddp_production_qualification.py --launch-local
 ```
 
-The local launcher runs compileall, `pip check`, pytest and Shikhi syntax/plan checks. It also checks whether the optional `pip-audit` tool is available, but does not run a vulnerability scan. The harness supports `--worker` mode for a separately orchestrated multi-node run. Prepare shared files with `python tests/kaggle_ddp_production_qualification.py --prepare-multinode --workdir /shared/shikhi-ddp`, then launch one or more workers per host with `torchrun`. It is a diagnostic harness and may expose existing limitations in model placement, Trainer/Accelerate integration, or rank-safe artifact writing. A failure must be diagnosed before changing implementation code.
+The local launcher runs compileall, `pip check`, pytest and Shikhi syntax/plan checks. It also checks whether the optional `pip-audit` tool is available, but does not run a vulnerability scan. The harness uses `--worker` internally for the local `torchrun` launch only. Multi-node training is explicitly out of scope and is not a qualification requirement. It is a diagnostic harness and may expose existing limitations in model placement, Trainer/Accelerate integration, or rank-safe artifact writing. A failure must be diagnosed before changing implementation code.
 
-## C3. Multi-node boundary
+## C3. Qualification scope boundary
 
-Kaggle's two T4 GPUs are two devices in one host. A two-process `torchrun` run on Kaggle validates single-node DDP only.
-
-True multi-node qualification requires at least two independent networked hosts, compatible software environments, reachable rendezvous configuration, unique node ranks, and an artifact/checkpoint storage strategy appropriate to the cluster. The same program and dataset must be available to every worker. Evidence from every rank on both hosts is required before multi-node support can be claimed.
+The current campaign validates single-node, multi-GPU execution only. Multi-node training is explicitly not required and is excluded. TPU is also excluded because no TPU runtime is available for this campaign. Neither excluded capability should be represented as validated.
 
 ## C4. Production-readiness gates
 
@@ -771,7 +769,7 @@ True multi-node qualification requires at least two independent networked hosts,
 |---|---|
 | Shikhi two-GPU DataParallel | Passed (Result 50) |
 | Single-node DDP | Pending |
-| True multi-node DDP | Pending; requires two hosts |
+| Multi-node DDP | Excluded from qualification scope |
 | Rank-safe checkpoint/adapter writes | Not established |
 | Fresh-workspace checkpoint resume | Pending |
 | Fresh-process adapter reload | Earlier smoke test passed; repeat against Result 50 artifact |
@@ -788,3 +786,18 @@ Passing DDP is one engineering gate, not a production certificate. Production re
 ## C5. Scope
 
 This update records the supplied Result 50 output and adds a qualification harness plus documentation. It does not change `shikhi.py`, the DSL grammar, training implementation, adapter weights, checkpoints or TPU implementation. The new harness has not yet been executed in Kaggle.
+
+
+---
+
+# Addendum — Qualification scope narrowed to single-node DDP (2026-12-12)
+
+At the user's direction, multi-node training and orchestration have been removed from the active qualification plan. The project does not need multi-node DDP for this campaign.
+
+The remaining accelerator target is **single-node, two-GPU DDP** on the Kaggle host. The qualification script now launches local worker processes only and no longer contains multi-node workspace preparation, shared-storage instructions, host-rank setup or multi-node command templates.
+
+TPU remains excluded because a TPU runtime is unavailable. No TPU capability is claimed.
+
+Production-readiness gates remain independent of multi-node support: single-node DDP verification, checkpoint resume and recovery, adapter reload, representative held-out quality, reproducibility, dependency/security review, regression coverage, failure handling and operational observability.
+
+This is a documentation and test-scope correction. It does not modify Shikhi's training implementation or assert that DDP has passed.
