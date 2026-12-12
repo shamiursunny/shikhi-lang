@@ -32,6 +32,8 @@ jobs:
           python shikhi.py run examples/tpu_bf16.ai --check
       - name: Check 0.3.0 pipeline example
         run: python shikhi.py run examples/end_to_end_preview.ai --check
+      - name: Check Hugging Face dataset example
+        run: python shikhi.py run examples/huggingface_dataset_preview.ai --check
       - name: Preview example
         run: |
           python shikhi.py run examples/test.ai --plan
