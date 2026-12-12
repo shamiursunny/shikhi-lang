@@ -2,7 +2,7 @@
 
 **Shikhi** is an experimental bilingual English/Bangla domain-specific language for describing AI data, fine-tuning, evaluation, inference and adapter publishing workflows. Shikhi programs use the `.ai` file extension.
 
-> **Validation status: Shikhi-level two-GPU DataParallel training verified; DDP and production readiness remain unqualified.** On 2026-12-12, Shikhi 0.3.0 completed a 39-step, three-epoch LoRA training run through its actual Hugging Face Trainer integration on two Kaggle Tesla T4 GPUs. Runtime instrumentation observed a `DataParallel` wrapper with `device_ids=[0, 1]`; both GPUs recorded nonzero peak CUDA allocation and sampled utilization. This verifies single-process, single-node DataParallel training for the tested environment. It does not verify DDP, multi-node training, checkpoint resume, robust model quality, or production operation. TPU validation is intentionally deferred and is not part of the current qualification campaign. Treat this release as an experimental technical preview, not a production-ready language/runtime.
+> **Validation status: Shikhi-level two-GPU DataParallel training verified; DDP and production readiness remain unqualified.** On 2026-12-12, Shikhi 0.3.0 completed a 39-step, three-epoch LoRA training run through its actual Hugging Face Trainer integration on two Kaggle Tesla T4 GPUs. Runtime instrumentation observed a `DataParallel` wrapper with `device_ids=[0, 1]`; both GPUs recorded nonzero peak CUDA allocation and sampled utilization. This verifies single-process, single-node DataParallel training for the tested environment. It does not verify DDP, checkpoint resume, robust model quality, or production operation. TPU validation is intentionally deferred and is not part of the current qualification campaign. Treat this release as an experimental technical preview, not a production-ready language/runtime.
 >
 > Shikhi 0.3.0's TPU implementation targets `torch_tpu` on a provisioned Google Cloud TPU VM; Kaggle's PyTorch/XLA runtime is different. GitHub Actions runs deterministic unit tests and mocked simulations; these are not physical-device tests.
 
@@ -18,14 +18,15 @@
 | GPU 1 participation in Shikhi run | Observed | 236.02 MB peak allocated; sampled utilization peak 60% |
 | Adapter artifact persistence | Passed | Adapter config, safetensors weights and Shikhi metadata present |
 | Single-node DDP | Pending | Next qualification test; not yet run |
-| Multi-node DDP | Pending | Requires at least two networked hosts; Kaggle two-GPU notebook is one node |
 | Checkpoint resume / fresh-process recovery | Pending | Must be verified end to end |
 | Held-out model quality / generalization | Not established | Falling training loss alone is insufficient |
 | TPU training/inference | Deferred | Explicitly excluded from the current test campaign |
 
 ## Production-readiness statement
 
-Shikhi is a working experimental DSL with verified parsing, planning, unit-test coverage, a CUDA training smoke test, and a demonstrated Shikhi-level two-GPU DataParallel run. Production readiness remains unqualified. Required gates include single-node DDP, true multi-node DDP on at least two hosts, checkpoint resume in a fresh workspace, adapter reload and inference quality on a representative held-out dataset, deterministic/reproducible training, dependency compatibility, security review, regression tests, failure recovery, observability and documented operational limits. TPU is deferred from this campaign and must not be represented as currently validated. Passing the next Kaggle test alone will not certify production readiness.
+The accelerator qualification scope is limited to single-node execution. Multi-node training is not a project requirement for this validation campaign. TPU training and inference are also excluded and remain unverified.
+
+Shikhi is a working experimental DSL with verified parsing, planning, unit-test coverage, a CUDA training smoke test, and a demonstrated Shikhi-level two-GPU DataParallel run. Production readiness remains unqualified. Required gates include single-node DDP, checkpoint resume in a fresh workspace, adapter reload and inference quality on a representative held-out dataset, deterministic/reproducible training, dependency compatibility, security review, regression tests, failure recovery, observability and documented operational limits. TPU is deferred from this campaign and must not be represented as currently validated. Multi-node DDP and TPU are explicitly outside the current qualification scope. Passing the next Kaggle test alone will not certify production readiness.
 
 ## Run a `.ai` program
 
@@ -710,7 +711,7 @@ The next test script is `tests/kaggle_ddp_production_qualification.py`. It is de
 - verify whether each worker enters DDP and whether the training run and adapter artifacts complete;
 - run compile, dependency-consistency, pytest, Shikhi syntax and plan checks after training;
 - emit per-rank JSON evidence and a conservative production-readiness gate report;
-- support a separately orchestrated two-host run when shared storage and network connectivity are available.
+- keep the qualification scope limited to one host with multiple local GPUs.
 
 Run from the repository root:
 
@@ -720,8 +721,8 @@ python tests/kaggle_ddp_production_qualification.py --launch-local
 
 The local launcher also runs compileall, `pip check`, pytest, and Shikhi syntax/plan checks. A failure in these baseline checks prevents an overall qualification pass. The optional `pip-audit` availability check does not itself scan for vulnerabilities.
 
-For multi-node execution, prepare the same dataset/program and evidence directory on shared storage, then run the script's `--worker` mode under `torchrun` on every host with consistent `MASTER_ADDR`, `MASTER_PORT`, `NNODES`, `NODE_RANK` and `NPROC_PER_NODE` values. The script prints the required invocation pattern. Do not mark multi-node support verified until both hosts complete and rank evidence is collected from each.
+Multi-node execution is intentionally not tested or required. The DDP test uses multiple local GPU worker processes on one Kaggle host.
 
-TPU is intentionally excluded from this qualification campaign. Its status remains deferred/unverified, not passed.
+TPU and multi-node execution are intentionally excluded from this qualification campaign. Neither is claimed as validated.
 
 **Production gate:** The harness also runs local compile, `pip check`, pytest, Shikhi syntax and plan checks. These are baseline checks, not a complete security or production audit. A passing DDP run is one required engineering milestone, not production certification. Model-quality/generalization, fresh-process checkpoint resume, reproducibility, dependency compatibility, security, regression, failure recovery and operational testing remain independent gates.
