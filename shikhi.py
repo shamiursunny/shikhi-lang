@@ -18,7 +18,7 @@ import hashlib
 from pathlib import Path
 from typing import Any
 
-VERSION = "0.3.0-dev1"
+VERSION = "0.3.0"
 AUTHOR = "Shamiur Rashid Sunny"
 
 
