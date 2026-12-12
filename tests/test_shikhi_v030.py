@@ -119,6 +119,25 @@ class DataPreparation030Tests(unittest.TestCase):
         self.assertEqual(cfg["validation"], "validset")
 
 
+
+    def test_model_lifecycle_commands_parse(self):
+        self.assertEqual(shikhi.parse_statement('load "adapter_dir" base "org/model"')[0], "load")
+        self.assertEqual(shikhi.parse_statement('merge brain to "merged_model"')[0], "merge")
+        self.assertEqual(shikhi.parse_statement('export brain format gguf precision f16 to "model.gguf"')[0], "export")
+        self.assertEqual(shikhi.parse_statement('quantize "model.gguf" to q4_k_m "model-q4.gguf"')[0], "quantize")
+        self.assertEqual(shikhi.parse_statement("smoke_test brain")[0], "smoke_test")
+
+    def test_model_lifecycle_plan_does_not_execute_backends(self):
+        st = shikhi.State()
+        st.dry_run = True
+        shikhi.do_load(st, {"adapter": "missing"})
+        shikhi.do_merge(st, {"dir": "merged"})
+        shikhi.do_export(st, {"file": "model.gguf", "precision": "f16", "format": "gguf"})
+        shikhi.do_quantize(st, {"input": "missing.gguf", "output": "out.gguf", "type": "q4_k_m"})
+        shikhi.do_smoke_test(st, {})
+        self.assertEqual([kind for kind, _ in st.steps],
+                         ["LOAD", "MERGE", "EXPORT", "QUANTIZE", "SMOKE"])
+
     def test_checkpoint_manifest_tracks_model_data_and_material_config(self):
         cfg = {"data": "train", "epochs": 2, "resume": "auto", "bits": 16}
         rows = [{"instruction": "Q", "output": "A"}]
