@@ -1126,7 +1126,7 @@ def real_train(st):
                           target_modules=target_modules)
         model = get_peft_model(model, lora)
         train_features = _tokenize_supervised_rows(tokenizer, rows, cfg["max_length"])
-        train_dataset = Dataset.from_dict({key: [item[key] for item in train_features[0].keys()]
+        train_dataset = Dataset.from_dict({key: [item[key] for item in train_features]
                                            for key in ("input_ids", "attention_mask", "labels")})
         if len(train_dataset) == 0:
             raise ShikhiError("tokenisation produced no training examples")
@@ -1138,7 +1138,7 @@ def real_train(st):
             if not valid_rows:
                 raise ShikhiError(f'validation dataset "{validation_name}" is missing or empty')
             valid_features = _tokenize_supervised_rows(tokenizer, valid_rows, cfg["max_length"])
-            valid_dataset = Dataset.from_dict({key: [item[key] for item in valid_features[0].keys()]
+            valid_dataset = Dataset.from_dict({key: [item[key] for item in valid_features]
                                                for key in ("input_ids", "attention_mask", "labels")})
         use_bf16 = bool(requested_device == "tpu" and cfg["bits"] == 16) or bool(torch.cuda.is_available() and cfg["bits"] in (4, 8)
                         and torch.cuda.is_bf16_supported())
