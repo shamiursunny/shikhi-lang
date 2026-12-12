@@ -14,6 +14,7 @@ class DataPreparation030Tests(unittest.TestCase):
         second = shikhi.State()
         first.datasets["raw"] = list(source)
         second.datasets["raw"] = list(source)
+        first.sources["raw"] = {"provider": "huggingface", "dataset": "org/data", "license": "Apache-2.0"}
         args = {"name": "raw", "ratios": [80, 20], "destinations": ["train", "test"], "seed": 17}
         shikhi.do_divide(first, args)
         shikhi.do_divide(second, args)
@@ -22,6 +23,9 @@ class DataPreparation030Tests(unittest.TestCase):
         self.assertEqual(len(first.datasets["test"]), 4)
         combined = first.datasets["train"] + first.datasets["test"]
         self.assertEqual({row["instruction"] for row in combined}, {row["instruction"] for row in source})
+        self.assertEqual(first.sources["train"]["license"], "Apache-2.0")
+        self.assertEqual(first.sources["train"]["split_ratio"], 80)
+        self.assertEqual(first.sources["test"]["seed"], 17)
 
     def test_three_way_split_produces_train_validation_test(self):
         st = shikhi.State()
