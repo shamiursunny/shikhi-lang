@@ -303,7 +303,10 @@ def do_brain(st, args):
 def _teach_config(args):
     cfg = {"data": args["data"], "epochs": args.get("epochs", 3),
            "lora": args.get("lora", 16), "bits": args.get("bits", 4), "device": args.get("device", "auto"),
-           "lr": args.get("lr", 2e-4), "batch": args.get("batch", 2)}
+           "lr": args.get("lr", 2e-4), "batch": args.get("batch", 2),
+           "save_steps": args.get("save_steps", 200), "keep_checkpoints": args.get("keep_checkpoints", 3),
+           "resume": args.get("resume", "auto"), "validation": args.get("validation"),
+           "seed": args.get("seed", 42)}
     if not isinstance(cfg["epochs"], int) or not 1 <= cfg["epochs"] <= 100:
         raise ShikhiError("epochs must be an integer from 1 to 100")
     if not isinstance(cfg["lora"], int) or not 1 <= cfg["lora"] <= 256:
@@ -318,6 +321,14 @@ def _teach_config(args):
         raise ShikhiError("learning rate must be greater than 0 and at most 1")
     if not isinstance(cfg["batch"], int) or not 1 <= cfg["batch"] <= 1024:
         raise ShikhiError("batch size must be an integer from 1 to 1024")
+    if not isinstance(cfg["save_steps"], int) or not 1 <= cfg["save_steps"] <= 1000000:
+        raise ShikhiError("save_steps must be an integer from 1 to 1000000")
+    if not isinstance(cfg["keep_checkpoints"], int) or not 1 <= cfg["keep_checkpoints"] <= 100:
+        raise ShikhiError("keep_checkpoints must be an integer from 1 to 100")
+    if not isinstance(cfg["seed"], int):
+        raise ShikhiError("seed must be an integer")
+    if cfg["resume"] not in ("auto", "none") and not isinstance(cfg["resume"], str):
+        raise ShikhiError("resume must be auto, none or a checkpoint path")
     return cfg
 
 
@@ -771,11 +782,17 @@ def parse_statement(line):
         if len(words) < 4 or keyword(words[1]) != "brain" or walias(words[2]) != "with":
             raise ShikhiError("teach needs: teach brain with dataset")
         args["data"] = sval(words[3])
-        defaults = {"epochs": 3, "lora": 16, "bits": 4, "lr": 2e-4, "batch": 2, "device": "auto"}
-        numeric = {"epochs": int, "lora": int, "bits": int, "lr": float, "batch": int}
+        defaults = {"epochs": 3, "lora": 16, "bits": 4, "lr": 2e-4, "batch": 2, "device": "auto",
+                    "save_steps": 200, "keep_checkpoints": 3, "resume": "auto",
+                    "validation": None, "seed": 42}
+        numeric = {"epochs": int, "lora": int, "bits": int, "lr": float, "batch": int,
+                   "save_steps": int, "keep_checkpoints": int, "seed": int}
         for i, word in enumerate(words[4:], 4):
             opt = walias(word) or word.lower().strip(",")
             if opt == "for":
+                continue
+            if opt in ("validation", "resume") and i + 1 < len(words):
+                defaults[opt] = sval(words[i + 1]).lower() if opt == "resume" else sval(words[i + 1])
                 continue
             if opt == "device" and i + 1 < len(words):
                 defaults["device"] = sval(words[i + 1]).lower()
@@ -1026,24 +1043,62 @@ def real_train(st):
         if len(train_dataset) == 0:
             raise ShikhiError("tokenisation produced no training examples")
         checkpoint_dir.mkdir(parents=True, exist_ok=True)
+        valid_dataset = None
+        validation_name = cfg.get("validation")
+        if validation_name:
+            valid_rows = st.datasets.get(validation_name)
+            if not valid_rows:
+                raise ShikhiError(f'validation dataset "{validation_name}" is missing or empty')
+            valid_texts = [_training_text(row) for row in valid_rows]
+            valid_tokens = tokenizer(valid_texts, truncation=True, max_length=1024, padding=False)
+            valid_dataset = Dataset.from_dict(valid_tokens)
         use_bf16 = bool(requested_device == "tpu" and cfg["bits"] == 16) or bool(torch.cuda.is_available() and cfg["bits"] in (4, 8)
                         and torch.cuda.is_bf16_supported())
         use_fp16 = bool(torch.cuda.is_available() and not use_bf16
                         and cfg["bits"] in (4, 8, 16) and requested_device != "tpu")
-        training_args = TrainingArguments(
+        training_kwargs = dict(
             output_dir=str(checkpoint_dir), num_train_epochs=cfg["epochs"],
             per_device_train_batch_size=cfg["batch"], learning_rate=cfg["lr"],
-            fp16=use_fp16, bf16=use_bf16,
-            logging_steps=10, save_strategy="no", report_to=[],
-            remove_unused_columns=False)
+            fp16=use_fp16, bf16=use_bf16, logging_steps=10,
+            save_strategy="steps", save_steps=cfg["save_steps"],
+            save_total_limit=cfg["keep_checkpoints"], report_to=[],
+            remove_unused_columns=False, seed=cfg["seed"])
+        if valid_dataset is not None:
+            training_kwargs["eval_strategy"] = "steps"
+            training_kwargs["eval_steps"] = cfg["save_steps"]
+        try:
+            training_args = TrainingArguments(**training_kwargs)
+        except TypeError:
+            if "eval_strategy" not in training_kwargs:
+                raise
+            training_kwargs["evaluation_strategy"] = training_kwargs.pop("eval_strategy")
+            training_args = TrainingArguments(**training_kwargs)
         collator = DataCollatorForLanguageModeling(tokenizer=tokenizer, mlm=False)
         trainer = Trainer(model=model, args=training_args, train_dataset=train_dataset,
-                          data_collator=collator)
-        trainer.train()
+                          eval_dataset=valid_dataset, data_collator=collator)
+        resume_checkpoint = None
+        if cfg["resume"] == "auto":
+            candidates = []
+            for candidate in checkpoint_dir.glob("checkpoint-*"):
+                match = re.fullmatch(r"checkpoint-(\d+)", candidate.name)
+                if match and candidate.is_dir() and (candidate / "trainer_state.json").is_file():
+                    candidates.append((int(match.group(1)), candidate))
+            if candidates:
+                resume_checkpoint = str(max(candidates, key=lambda item: item[0])[1])
+        elif cfg["resume"] != "none":
+            candidate = Path(cfg["resume"]).expanduser()
+            if not candidate.is_dir() or not (candidate / "trainer_state.json").is_file():
+                raise ShikhiError(f"invalid checkpoint path: {candidate}")
+            resume_checkpoint = str(candidate)
+        trainer.train(resume_from_checkpoint=resume_checkpoint)
         adapter_dir.mkdir(parents=True, exist_ok=False)
         model.save_pretrained(adapter_dir)
         tokenizer.save_pretrained(adapter_dir)
-        metadata = {"base_model": st.model_id, "config": cfg, "examples": len(rows),
+        metadata = {"shikhi_version": VERSION, "base_model": st.model_id, "config": cfg, "examples": len(rows),
+                    "validation_examples": len(st.datasets.get(cfg.get("validation"), [])) if cfg.get("validation") else 0,
+                    "dataset_sha256": __import__("hashlib").sha256(json.dumps(rows, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest(),
+                    "python": sys.version, "torch": getattr(torch, "__version__", "unknown"),
+                    "transformers": getattr(transformers_module, "__version__", "unknown"),
                     "target_modules": target_modules,
                     "evaluation_note": "Exact match and token F1 are simple text-overlap metrics, not semantic quality scores."}
         (adapter_dir / "shikhi_model.json").write_text(json.dumps(metadata, indent=2), encoding="utf-8")
