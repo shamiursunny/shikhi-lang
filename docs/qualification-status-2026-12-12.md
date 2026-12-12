@@ -91,3 +91,68 @@ These results qualify the tested single-GPU and single-node two-GPU checkpoint r
 - Multi-node training is excluded.
 - TPU testing is excluded.
 - Do not change the already-qualified DDP implementation without a specific failing test and a minimal, evidence-backed fix.
+
+## Fresh-process adapter reload, GPU inference and SFT preprocessing: passed
+
+A subsequent Kaggle session re-cloned the qualification branch and tested the saved adapter produced by the DDP recovery run. The recovered workspace was `/tmp/shikhi_recovery_ddp_tbja588k`.
+
+### Adapter metadata and artifacts
+
+- Base model: `distilgpt2`.
+- PEFT type: LoRA; task type: causal language modelling.
+- LoRA rank 8, alpha 16, dropout 0.05; target module `c_attn`.
+- The adapter directory contained `adapter_config.json`, `adapter_model.safetensors` and `shikhi_model.json`.
+- Shikhi metadata recorded 40 training examples, zero validation examples, two epochs, 20 maximum steps, and training loss 7.104244432951274.
+- The recovery dataset had 40 rows, `instruction` and `output` columns, no empty cells or exact duplicates, and 3,310 characters. The examples were artificial recovery fixtures with near-identical instructions and a repeated fixed output. They are not a representative language-quality dataset.
+
+### Fresh-process adapter reload and CPU generation
+
+A separate Python process loaded the DistilGPT2 base model, tokenizer and PEFT adapter, then generated text. The process exited with code 0 and reported successful adapter reload and generation. This established that the saved adapter can be reopened outside the training process.
+
+The generated answer was unrelated code-like continuation rather than a useful answer to the instruction. This is a quality failure, not a load/runtime failure. The model ran on CPU in this first fresh-process test.
+
+### Tesla T4 GPU inference
+
+A separate inference test explicitly moved the base model and adapter to `cuda:0` on a Tesla T4. Generation completed without an exception. The model parameter device was `cuda:0`, CUDA memory allocated was 168.56 MB, and the test confirmed GPU execution. The generated text remained poor and did not demonstrate instruction-following quality.
+
+Transformers emitted a non-fatal deprecation warning that `torch_dtype` should be replaced by `dtype`. This is a compatibility cleanup item, not a failure of the tested inference.
+
+### Prompt format and supervised tokenization
+
+Source inspection confirmed that the DistilGPT2 fallback training path and inference path both use the `### Instruction:` / `### Response:` format. The supervised tokenizer masks prompt tokens with label `-100`, retains completion tokens for loss, appends EOS, and aligns input and label lengths.
+
+A deterministic two-example test passed:
+- Example 1: 21 input tokens, 14 masked prompt tokens, 7 supervised completion tokens.
+- Example 2: 24 input tokens, 16 masked prompt tokens, 8 supervised completion tokens.
+- Both decoded supervised completions contained the expected answer followed by the EOS token.
+- Both examples passed input/label alignment and non-empty completion assertions.
+
+This verifies the tested non-chat-template DistilGPT2 preprocessing path. The optional tokenizer chat-template path was not independently qualified here.
+
+## Updated qualification ledger
+
+| Area | Status |
+|---|---|
+| Python compile and regression suite | Passed historically; 67 tests |
+| Shikhi syntax and plan checks | Passed historically |
+| Two-GPU DataParallel | Passed in separate Result 50 run |
+| Single-node, two-GPU DDP | Passed with direct Trainer wrapper evidence |
+| Single-GPU checkpoint interruption/resume | Passed; fresh process resumed checkpoint-1 and completed at step 40 |
+| Two-GPU DDP checkpoint interruption/resume | Passed; both ranks resumed checkpoint-1 and completed at step 20 |
+| Fresh-process adapter reload and text generation | **Passed technically**; generated response quality was poor |
+| Tesla T4 GPU inference | **Passed technically** on `cuda:0`; generated response quality was poor |
+| DistilGPT2 fallback SFT prompt formatting and completion masking | **Passed** in source inspection and two-example test |
+| Representative held-out quality/generalisation | **Not established**; recovery fixture is synthetic and has no validation split |
+| Dependency vulnerability scan and security review | Pending; prior `pip-audit` attempt was unavailable |
+| Reproducibility, failure recovery and operational monitoring | Partially qualified; broader operational gates pending |
+| Production readiness | **NOT CERTIFIED** |
+
+## Environment compatibility note
+
+During the fresh-session DDP rerun, PEFT 0.21.2 failed during LoRA injection because the Kaggle image had an incompatible, unused TorchAO 0.10.0 installation. Uninstalling TorchAO (without upgrading or replacing PyTorch, PEFT, Transformers or Accelerate) resolved the compatibility blocker. The rerun then produced the checkpoint and recovery evidence recorded above. This is an environment-specific workaround, not a Shikhi source-code change or a universal dependency prescription.
+
+## Next qualification phase
+
+Do not use `recovery.csv` to assess model quality. It is a synthetic infrastructure fixture. The next phase must use a representative, appropriately licensed real dataset; inspect and clean it; create deterministic train/validation/test splits with leakage controls; record dataset fingerprints; measure the base model before fine-tuning; and compare the fine-tuned adapter against the same held-out test set. Define evaluation metrics and acceptance criteria before training.
+
+Keep production readiness **NOT CERTIFIED** until representative quality, security/dependency review, reproducibility, failure handling and operational monitoring are adequately evidenced.
