@@ -96,6 +96,12 @@ python -m pip install -e ".[train,quantization]"
 
 Compatibility depends on the model architecture, Python, PyTorch, Transformers, PEFT, CUDA and BitsAndBytes versions. CPU training should use `bits 32`; the current implementation does not support CPU 4-bit/8-bit training.
 
+## Kaggle Notebook guide
+
+See **[KAGGLE_GUIDE.md](KAGGLE_GUIDE.md)** for step-by-step instructions to install Shikhi in Kaggle, create and run `.ai` programs, use syntax-check and preview modes, test CPU and CUDA GPU training, run the unit tests, and try the low-bit inference examples.
+
+**TPU note:** Kaggle TPU availability is not equivalent to compatibility with Shikhi's current TorchTPU-based `device tpu` route. The guide explains the runtime check and current limitation; do not treat Kaggle TPU allocation alone as a successful Shikhi TPU training test.
+
 ## Google Cloud TPU support (maintainer-reported hardware testing)
 
 Shikhi 0.2.1 adds an explicit TPU selection path for standard Hugging Face
