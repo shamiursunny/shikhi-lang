@@ -35,67 +35,20 @@ Check the installation:
 
 If the shell says `shikhi: command not found`, use `!python shikhi.py run ...` from the repository directory. Keep the current directory at `/kaggle/working/shikhi-lang`: the sample programs refer to files using relative paths.
 
-## 3. Shikhi 0.3.0 end-to-end development preview
+## 3. Shikhi 0.3.0 stable release
 
-The default clone command above installs the repository's default branch. To try the new 0.3.0 development features, clone the feature branch explicitly in a separate Kaggle working directory:
+Shikhi 0.3.0 is now merged into the default `main` branch. The dataset preparation, training, checkpoint, evaluation and model-lifecycle features documented in the repository are part of this version; you no longer need to clone the old development feature branch.
 
-```python
-!git clone --branch feature/shikhi-0.3.0-end-to-end --single-branch https://github.com/shamiursunny/shikhi-lang.git /kaggle/working/shikhi-0.3.0
-%cd /kaggle/working/shikhi-0.3.0
-!python -m pip install --upgrade pip
-!python -m pip install -e ".[train,quantization]"
-!python shikhi.py --version
-```
+For a guided, ready-to-run notebook, open **[KAGGLE_QUICKSTART.ipynb](KAGGLE_QUICKSTART.ipynb)** in Kaggle or download it from the repository. It installs Shikhi, verifies the CLI, checks and previews a sample `.ai` program, detects CUDA, and provides an optional live-training cell that is disabled by default.
 
-This branch is version 0.3.0-dev1 and remains experimental. Its new training, checkpoint, merge and GGUF workflows have passed mocked CI and syntax tests, but have not yet been independently validated as a complete live Kaggle model-training/export run. Do not interpret the existing maintainer-reported 0.2.1 Kaggle GPU/TPU tests as live validation of this new code.
-
-### One-file Bengali model workflow
-
-Create a Shikhi program that downloads a dataset, cleans it, makes reproducible train/validation/test splits, fine-tunes a model, saves a final evaluation report, merges the adapter and exports a quantised GGUF:
-
-```ai
-mission "Bengali assistant"
-
-download "BanglaLLM/bangla-alpaca" split train named rawdata limit 10000
-clean rawdata remove_empty
-clean rawdata remove_duplicates
-clean rawdata max_chars 3000
-report rawdata
-
-divide rawdata 80/10/10 into trainset, validset, testset seed 42
-
-brain "Qwen/Qwen2.5-1.5B-Instruct"
-teach brain with trainset epochs 1 lora 8 bits 4 device gpu validation validset save_steps 100 keep_checkpoints 3 resume auto seed 42 max_length 1024 grad_accum 4
-
-quiz brain on testset save "evaluation.json"
-merge brain to "merged_bangla_model"
-export brain format gguf precision f16 to "bangla-f16.gguf"
-quantize "bangla-f16.gguf" to q4_k_m "bangla-q4_k_m.gguf"
-smoke_test brain
-```
-
-Run the safety stages before live execution:
+The full end-to-end example is available at `examples/end_to_end_preview.ai`. Check and preview it before any live run:
 
 ```python
-!shikhi run bangla_pipeline.ai --check
-!shikhi run bangla_pipeline.ai --plan
+!shikhi run examples/end_to_end_preview.ai --check
+!shikhi run examples/end_to_end_preview.ai --plan
 ```
 
-Only run without --plan when you intend to download data/model weights and consume accelerator time. The example's 4-bit training requires a compatible CUDA/bitsandbytes environment. For TPU, use only the supported 16-bit BF16 or 32-bit FP32 route; 4-bit/8-bit TPU training is not enabled by Shikhi.
-
-### GGUF export prerequisite
-
-Shikhi calls a local llama.cpp checkout; it does not clone or build llama.cpp automatically. Example setup:
-
-```python
-!git clone https://github.com/ggml-org/llama.cpp.git /kaggle/working/llama.cpp
-import os
-os.environ["LLAMA_CPP_DIR"] = "/kaggle/working/llama.cpp"
-```
-
-Build llama.cpp for the runtime you selected, then run the Shikhi export and quantize statements. Use a CUDA-enabled llama.cpp build only when the Kaggle GPU runtime and CUDA toolchain support it. A successful Hugging Face training run does not guarantee that model merging or GGUF conversion will fit in available memory or support that model architecture.
-
-The downloaded BanglaLLM dataset reports a GPL-3.0 licence in its repository metadata. Review the dataset terms and the base model licence independently before redistributing a trained or merged model. Shikhi records a reported dataset licence but does not provide a legal licence compatibility determination.
+This example includes a Hugging Face dataset download statement, data cleaning and splitting, fine-tuning, evaluation, adapter merging and GGUF export. The preview does not perform the network download or training. A live run requires the appropriate optional packages, model/dataset access, compute, disk space and a local llama.cpp build for GGUF conversion. Do not treat mocked CI or preview mode as evidence of a completed live training/export run.
 
 ## 4. Three ways to run a .ai program
 
