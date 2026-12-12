@@ -713,3 +713,78 @@ The evidence supports describing Shikhi as an experimental bilingual English/Ban
 The evidence does not yet justify an unqualified production-ready claim. Shikhi-level multi-GPU integration remains unverified, the earlier model-quality evaluation did not demonstrate task improvement, checkpoint restoration has not been validated end to end, and TPU execution remains unverified. Production readiness should be reconsidered only after these gaps are closed with reproducible tests and documented results.
 
 **Scope:** Documentation-only update. No application source code, notebook, model adapter, checkpoint, or training artifact was changed.
+
+
+---
+
+# Addendum — Result 50 and DDP / production qualification plan (2026-12-12)
+
+## C1. Result 50: actual Shikhi two-GPU Trainer integration
+
+A controlled Kaggle run used Shikhi 0.3.0's actual training path with Python 3.13.16, PyTorch 2.11.0+cu130, Transformers 5.20.2, two Tesla T4 GPUs, DistilGPT2, 64 synthetic English/Bangla rows, LoRA rank 8, FP16, batch size 2 and three epochs.
+
+The run completed 39 Trainer steps in 3.3504 seconds. Instrumentation recorded:
+
+| Field | Observed value |
+|---|---|
+| Model class | PeftModelForCausalLM |
+| Wrapped model | DataParallel |
+| DataParallel device IDs | [0, 1] |
+| Trainer n_gpu | 2 |
+| world_size | 1 |
+| Parallel mode | NOT_DISTRIBUTED |
+| Training loss | 5.105908516 |
+| Epoch | 3.0 |
+
+| Metric | GPU 0 | GPU 1 |
+|---|---:|---:|
+| Device | Tesla T4 | Tesla T4 |
+| Peak allocated CUDA memory | 637.42 MB | 236.02 MB |
+| Sampled utilization peak | 60% | 60% |
+| Monitor samples | 15 | 15 |
+
+The adapter directory contained `adapter_config.json`, `adapter_model.safetensors` and `shikhi_model.json`.
+
+**Conclusion:** Shikhi's actual Trainer execution used single-process DataParallel across both Tesla T4 devices for this run. This verifies the tested DataParallel configuration. It does not establish DDP, multi-node execution, checkpoint-resume correctness, or useful generalization.
+
+## C2. Next test harness
+
+Added `tests/kaggle_ddp_production_qualification.py`. It creates isolated synthetic data, launches one `torchrun` worker per visible GPU, instruments the actual Transformers Trainer wrapper in each rank, records rank/process-group/training evidence, checks adapter artifacts, and writes JSON summaries.
+
+Run the single-node Kaggle test from the repository root:
+
+```bash
+python tests/kaggle_ddp_production_qualification.py --launch-local
+```
+
+The script also supports `--worker` mode for a separately orchestrated multi-node run. It is a diagnostic harness and may expose existing limitations in model placement, Trainer/Accelerate integration, or rank-safe artifact writing. A failure must be diagnosed before changing implementation code.
+
+## C3. Multi-node boundary
+
+Kaggle's two T4 GPUs are two devices in one host. A two-process `torchrun` run on Kaggle validates single-node DDP only.
+
+True multi-node qualification requires at least two independent networked hosts, compatible software environments, reachable rendezvous configuration, unique node ranks, and an artifact/checkpoint storage strategy appropriate to the cluster. The same program and dataset must be available to every worker. Evidence from every rank on both hosts is required before multi-node support can be claimed.
+
+## C4. Production-readiness gates
+
+| Gate | Status |
+|---|---|
+| Shikhi two-GPU DataParallel | Passed (Result 50) |
+| Single-node DDP | Pending |
+| True multi-node DDP | Pending; requires two hosts |
+| Rank-safe checkpoint/adapter writes | Not established |
+| Fresh-workspace checkpoint resume | Pending |
+| Fresh-process adapter reload | Earlier smoke test passed; repeat against Result 50 artifact |
+| Representative held-out quality/generalization | Not established |
+| Reproducible clean runs | Pending |
+| Dependency compatibility matrix | Partial |
+| Security review and unsafe-path review | Pending |
+| Regression and packaging suite | Partial |
+| Failure recovery and operational observability | Pending |
+| TPU | Deferred; excluded from this campaign |
+
+Passing DDP is one engineering gate, not a production certificate. Production readiness must remain unqualified until independent gates have reproducible evidence.
+
+## C5. Scope
+
+This update records the supplied Result 50 output and adds a qualification harness plus documentation. It does not change `shikhi.py`, the DSL grammar, training implementation, adapter weights, checkpoints or TPU implementation. The new harness has not yet been executed in Kaggle.
