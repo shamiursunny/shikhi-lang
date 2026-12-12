@@ -2,7 +2,7 @@
 
 **Shikhi** is an experimental bilingual English/Bangla domain-specific language for describing AI data, fine-tuning, evaluation, inference and adapter publishing workflows. Shikhi programs use the `.ai` file extension.
 
-> **Status: Alpha / experimental.** Syntax, data handling, preview mode and mocked training control flow have automated tests. Real model fine-tuning and GPU/quantisation compatibility have not yet been validated end to end. Do not treat the current version as production-ready.
+> **Status: Alpha / experimental.** The maintainer reports successful hands-on operation on CPU, GPU and TPU. GitHub Actions separately runs deterministic unit tests and mocked simulations; those CI simulations are not presented as physical-device tests. Hardware results are maintainer-reported and do not imply that every model, precision, driver or device combination is supported. Do not treat the current version as production-ready.
 
 ## Run a `.ai` program
 
@@ -96,7 +96,7 @@ python -m pip install -e ".[train,quantization]"
 
 Compatibility depends on the model architecture, Python, PyTorch, Transformers, PEFT, CUDA and BitsAndBytes versions. CPU training should use `bits 32`; the current implementation does not support CPU 4-bit/8-bit training.
 
-## Google Cloud TPU support (early / hardware validation required)
+## Google Cloud TPU support (maintainer-reported hardware testing)
 
 Shikhi 0.2.1 adds an explicit TPU selection path for standard Hugging Face
 LoRA training and inference using TorchTPU. The first supported Shikhi target
@@ -157,10 +157,13 @@ Do not interpret the 16/32-bit routing as a certification for every model or
 Trainer/PEFT combination. Existing 2-bit and 1.58-bit paths remain separate
 CPU/CUDA routes; they are not TPU implementations.
 
-The automated test suite can test parser behaviour, fail-fast logic and mocked
-routing without TPU hardware. It cannot certify real TPU training, inference,
-model compatibility, speed or memory use. A successful run on a provisioned
-TPU VM is still required for hardware validation. See the official
+The maintainer reports that Shikhi has been exercised successfully on CPU, GPU
+and TPU hardware. The repository does not yet record the exact device models,
+model checkpoints, precision settings, software versions or reproducible logs
+for those runs, so this statement should not be read as a compatibility matrix
+for all hardware or models. GitHub Actions still uses mocked routing for
+repeatable CI checks; those tests validate software control flow, not physical
+hardware performance. See the official
 [PyTorch TPU installation guide](https://docs.pytorch.org/get-started/additional-platforms/)
 and [Hugging Face TPU guide](https://huggingface.co/docs/transformers/main/google_tpu).
 
@@ -237,11 +240,11 @@ shikhi run examples/test.ai --check
 shikhi run examples/test.ai --plan
 ```
 
-The unit tests use the Python standard library and mocks. They do not download model weights or prove real GPU training quality.
+The unit tests use the Python standard library and mocks. The separate simulator scripts are intentionally mocked, deterministic CI aids; they do not replace or claim to reproduce the maintainer's reported CPU/GPU/TPU hardware runs.
 
 ## Current limitations
 
-- Real model training has not been validated end to end in this project environment.
+- The maintainer reports successful CPU, GPU and TPU operation; exact hardware, model and dependency details are not yet recorded here, and broader compatibility remains unverified.
 - Model architectures may require custom LoRA target modules.
 - `quiz` reports exact-match and token-overlap F1, which are simple text metrics, not semantic quality scores.
 - A separately published adapter cannot yet be reopened in a new Shikhi process through a dedicated `load` command.
@@ -292,5 +295,4 @@ not expose a portable GPU device selector, so Shikhi deliberately rejects
 `device gpu` for this backend rather than pretending GPU execution occurred.
 
 The current `teach ... bits N` fine-tuning path remains limited to 4, 8, 16 and
-32 bits. Low-bit inference is separate. Simulation and mocked tests do not
-prove real model quality, actual GPU execution, memory use or throughput.
+32 bits. Low-bit inference is separate. Simulation and mocked tests do not prove real model quality, actual device execution, memory use or throughput; refer to the maintainer-reported hardware status above for the separate hands-on testing claim.
