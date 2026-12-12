@@ -202,7 +202,7 @@ def do_knowledge(st, args):
 def do_divide(st, args):
     """Create deterministic shuffled two-way or three-way dataset splits."""
     name = _safe_name(args["name"], "dataset name")
-    destinations = [_safe_name(item, "dataset name") for item in args.get("destinations", [args["left"], args["right"]])]
+    destinations = [_safe_name(item, "dataset name") for item in (args["destinations"] if "destinations" in args else [args["left"], args["right"]])]
     ratios = args.get("ratios", [args["pct"], 100 - args["pct"]])
     seed = args.get("seed", 42)
     if name not in st.datasets:
@@ -235,7 +235,11 @@ def do_divide(st, args):
         offset += count
     st.experiment["seed"] = seed
     st.experiment["splits"][name] = dict(zip(destinations, counts))
-    st.steps.append(("SPLIT", f'"{name}" shuffled with seed {seed}: ' + " / ".join(f"{key}={value}" for key, value in zip(destinations, counts))))
+    if len(destinations) == 2:
+        message = f"\"{name}\" shuffled with seed {seed}: {counts[0]} for training / {counts[1]} for testing"
+    else:
+        message = f"\"{name}\" shuffled with seed {seed}: " + " / ".join(f"{key}={value}" for key, value in zip(destinations, counts))
+    st.steps.append(("SPLIT", message))
 
 
 def do_clean(st, args):
