@@ -174,6 +174,29 @@ hardware performance. See the official
 [PyTorch TPU installation guide](https://docs.pytorch.org/get-started/additional-platforms/)
 and [Hugging Face TPU guide](https://huggingface.co/docs/transformers/main/google_tpu).
 
+## Shikhi 0.3.0 development: dataset preparation
+
+The 0.3.0 development branch introduces standard-library dataset preparation commands while preserving the existing two-way divide form.
+
+Example workflow (development branch only):
+
+    তথ্য "bangla_data.csv" named rawdata
+    পরিষ্কার rawdata remove_duplicates
+    পরিষ্কার rawdata remove_empty
+    পরিষ্কার rawdata max_chars 3000
+    প্রতিবেদন rawdata
+    ভাগ rawdata 80/10/10 মধ্যে trainset, validset, testset seed 42
+    দেখাও trainset
+
+Supported cleaning operations:
+- remove_empty: remove records whose values are all blank.
+- remove_duplicates: remove exact duplicate records, preserving the first occurrence.
+- max_chars N: remove records whose combined field text exceeds N characters.
+
+Dataset reports include row count, columns, empty-cell count, duplicate count and total character count. Splits are shuffled deterministically with the specified seed and support two-way or three-way ratios. Keep the test split separate from training and validation.
+
+Development status: these commands are being introduced on the feature/shikhi-0.3.0-end-to-end branch. They are not yet part of the default main installation. The 0.3.0 development milestone is not a production release.
+
 ## Example Shikhi program
 
 ```ai
