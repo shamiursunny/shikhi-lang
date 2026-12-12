@@ -34,6 +34,9 @@ ALIASES = {
     "show": {"show", "দেখাও"}, "help": {"help", "সাহায্য"},
     "agent": {"agent", "সহকারী"}, "lowbit": {"lowbit", "লোবিট"},
     "clean": {"clean", "পরিষ্কার"}, "report": {"report", "প্রতিবেদন"},
+    "load": {"load", "লোড"}, "merge": {"merge", "মার্জ"},
+    "export": {"export", "রপ্তানি"}, "quantize": {"quantize", "কোয়ান্টাইজ"},
+    "smoke_test": {"smoke_test", "স্মোক_টেস্ট"},
 }
 WORD_ALIASES = {
     "named": {"named", "নাম"}, "with": {"with", "সাথে"},
@@ -64,6 +67,8 @@ class State:
         self.runtime_model = None
         self.runtime_tokenizer = None
         self.lowbit_config = None
+        self.merged_dir = None
+        self.exported_file = None
         self.eval_results = None
         self.experiment = {"seed": 42, "cleaning": [], "dataset_reports": {}, "splits": {}}
         self.steps = []
@@ -568,6 +573,150 @@ def do_publish(st, args):
     st.steps.append(("PUBLISH", f'published adapter to "{target}"'))
 
 
+def _safe_output_path(value, what="output"):
+    target = Path(value).expanduser()
+    if target.is_absolute() or ".." in target.parts or not target.parts:
+        raise ShikhiError(f"{what} must be a relative path without '..'")
+    resolved = target.resolve()
+    try:
+        resolved.relative_to(Path.cwd().resolve())
+    except ValueError as exc:
+        raise ShikhiError(f"{what} must remain inside the current project directory") from exc
+    if resolved.exists():
+        raise ShikhiError(f'{what} "{target}" already exists; refusing to overwrite')
+    return resolved
+
+
+def do_load(st, args):
+    adapter = Path(args["adapter"]).expanduser()
+    if st.dry_run or st.check_only:
+        st.steps.append(("LOAD", f'preview loading adapter "{adapter}"'))
+        return
+    if not adapter.is_dir() or not (adapter / "adapter_config.json").is_file():
+        raise ShikhiError(f'invalid PEFT adapter directory: "{adapter}"')
+    base_model = args.get("base_model")
+    metadata_path = adapter / "shikhi_model.json"
+    if not base_model and metadata_path.is_file():
+        try:
+            base_model = json.loads(metadata_path.read_text(encoding="utf-8")).get("base_model")
+        except (OSError, json.JSONDecodeError):
+            base_model = None
+    if not base_model:
+        raise ShikhiError('load needs a base model: load "adapter_dir" base "org/model"')
+    st.model_id = base_model
+    st.adapter_dir = str(adapter.resolve())
+    st.runtime_model = None
+    st.runtime_tokenizer = None
+    _load_runtime(st)
+    st.steps.append(("LOAD", f'loaded adapter "{adapter}" with base model {base_model}'))
+
+
+def do_merge(st, args):
+    if st.dry_run or st.check_only:
+        st.steps.append(("MERGE", f'preview merging adapter to "{args["dir"]}"'))
+        return
+    if not st.adapter_dir or not st.model_id:
+        raise ShikhiError("merge requires a trained or loaded adapter; run teach or load first")
+    model, tokenizer = _load_runtime(st)
+    merge_method = getattr(model, "merge_and_unload", None)
+    if not callable(merge_method):
+        raise ShikhiError("the loaded PEFT model does not support merge_and_unload for this adapter method")
+    target = _safe_output_path(args["dir"], "merge destination")
+    try:
+        merged = merge_method()
+        target.mkdir(parents=True, exist_ok=False)
+        merged.save_pretrained(target)
+        tokenizer.save_pretrained(target)
+    except Exception as exc:
+        if target.exists():
+            shutil.rmtree(target, ignore_errors=True)
+        raise ShikhiError(f"model merge failed: {exc}") from exc
+    st.merged_dir = str(target)
+    st.runtime_model = merged
+    st.runtime_tokenizer = tokenizer
+    st.steps.append(("MERGE", f"merged model saved to {target}"))
+
+
+def do_export(st, args):
+    if st.dry_run or st.check_only:
+        st.steps.append(("EXPORT", f'preview GGUF export to "{args["file"]}"'))
+        return
+    if not st.merged_dir or not Path(st.merged_dir).is_dir():
+        raise ShikhiError("GGUF export requires a merged Hugging Face model; run merge first")
+    precision = args["precision"].lower()
+    if precision not in ("f16", "bf16", "f32"):
+        raise ShikhiError("GGUF conversion precision must be f16, bf16 or f32; use quantize for Q formats")
+    llama_dir = os.environ.get("LLAMA_CPP_DIR")
+    if not llama_dir or not Path(llama_dir).is_dir():
+        raise ShikhiError("set LLAMA_CPP_DIR to an existing llama.cpp checkout before GGUF export")
+    converter = Path(llama_dir) / "convert_hf_to_gguf.py"
+    if not converter.is_file():
+        raise ShikhiError(f"llama.cpp converter not found: {converter}")
+    target = _safe_output_path(args["file"], "GGUF output")
+    if target.suffix.lower() != ".gguf":
+        raise ShikhiError("GGUF output filename must end in .gguf")
+    command = [sys.executable, str(converter), st.merged_dir, "--outfile", str(target), "--outtype", precision]
+    try:
+        __import__("subprocess").run(command, check=True, capture_output=True, text=True, timeout=7200)
+        if not target.is_file() or target.stat().st_size == 0:
+            raise ShikhiError("llama.cpp conversion finished without producing a non-empty GGUF file")
+    except ShikhiError:
+        raise
+    except Exception as exc:
+        detail = getattr(exc, "stderr", "") or str(exc)
+        raise ShikhiError(f"GGUF conversion failed: {detail[-1000:]}") from exc
+    st.exported_file = str(target)
+    st.steps.append(("EXPORT", f"GGUF model exported to {target}"))
+
+
+def do_quantize(st, args):
+    if st.dry_run or st.check_only:
+        st.steps.append(("QUANTIZE", f'preview {args["type"]} quantisation to "{args["output"]}"'))
+        return
+    source = Path(args["input"]).expanduser()
+    if not source.is_file() or source.suffix.lower() != ".gguf":
+        raise ShikhiError("quantize input must be an existing GGUF file")
+    quant_type = args["type"].upper()
+    allowed = {"Q2_K", "Q3_K_M", "Q4_0", "Q4_K_M", "Q5_K_M", "Q6_K", "Q8_0"}
+    if quant_type not in allowed:
+        raise ShikhiError(f"unsupported quantisation type; choose one of {', '.join(sorted(allowed))}")
+    llama_dir = os.environ.get("LLAMA_CPP_DIR")
+    if not llama_dir or not Path(llama_dir).is_dir():
+        raise ShikhiError("set LLAMA_CPP_DIR to an existing llama.cpp checkout before quantisation")
+    candidates = [Path(llama_dir) / "build" / "bin" / "llama-quantize",
+                  Path(llama_dir) / "build" / "bin" / "llama-quantize.exe"]
+    quantizer = next((item for item in candidates if item.is_file()), None)
+    if quantizer is None:
+        raise ShikhiError("llama-quantize executable not found; build llama.cpp first")
+    target = _safe_output_path(args["output"], "quantised output")
+    if target.suffix.lower() != ".gguf":
+        raise ShikhiError("quantised output filename must end in .gguf")
+    command = [str(quantizer), str(source.resolve()), str(target), quant_type]
+    try:
+        __import__("subprocess").run(command, check=True, capture_output=True, text=True, timeout=7200)
+        if not target.is_file() or target.stat().st_size == 0:
+            raise ShikhiError("llama-quantize finished without producing a non-empty GGUF file")
+    except ShikhiError:
+        raise
+    except Exception as exc:
+        detail = getattr(exc, "stderr", "") or str(exc)
+        raise ShikhiError(f"GGUF quantisation failed: {detail[-1000:]}") from exc
+    st.exported_file = str(target)
+    st.steps.append(("QUANTIZE", f"{quant_type} GGUF saved to {target}"))
+
+
+def do_smoke_test(st, args):
+    if st.dry_run or st.check_only:
+        st.steps.append(("SMOKE", "preview model smoke test; no model inference"))
+        return
+    if st.runtime_model is None and not st.adapter_dir:
+        raise ShikhiError("smoke_test requires a trained, loaded or merged model")
+    answer = generate_answer(st, args.get("prompt", "Reply with the word READY."))
+    if not answer.strip():
+        raise ShikhiError("model smoke test returned an empty answer")
+    st.steps.append(("SMOKE", f"model responded successfully: {answer[:160]}"))
+
+
 def configure_lowbit(st, args):
     """Select a local low-bit inference backend; does not download or quantise models."""
     model = Path(args["model"]).expanduser()
@@ -679,6 +828,11 @@ def do_help(st, args):
   knowledge / তথ্য      load CSV, TSV, TXT, MD or JSON data
   divide / ভাগ          shuffled split: divide d 80/10/10 into train, valid, test seed 42
   clean / পরিষ্কার      remove empty rows, duplicates or overlong records
+  load / লোড            load a saved LoRA adapter
+  merge / মার্জ         merge an adapter into a standalone Hugging Face model
+  export / রপ্তানি      convert a merged model to GGUF using local llama.cpp
+  quantize / কোয়ান্টাইজ quantise GGUF using local llama.cpp
+  smoke_test / স্মোক_টেস্ট run a quick inference check
   report / প্রতিবেদন    inspect dataset quality and statistics
   brain / মস্তিষ্ক      choose base model
   lowbit / লোবিট       configure 1.58-bit BitNet or 2-bit GGUF inference
@@ -759,7 +913,9 @@ HANDLERS = {"mission": do_mission, "knowledge": do_knowledge, "divide": do_divid
             "brain": do_brain, "teach": do_teach, "quiz": do_quiz,
             "clean": do_clean, "report": do_report,
             "publish": do_publish, "talk": do_talk, "show": do_show,
-            "help": do_help, "agent": do_agent, "lowbit": configure_lowbit}
+            "help": do_help, "agent": do_agent, "lowbit": configure_lowbit,
+            "load": do_load, "merge": do_merge, "export": do_export,
+            "quantize": do_quantize, "smoke_test": do_smoke_test}
 
 
 def strip_comment(line):
@@ -906,6 +1062,38 @@ def parse_statement(line):
                 except ValueError:
                     pass
         args.update(defaults)
+    elif kw == "load":
+        if len(words) < 2:
+            raise ShikhiError('load needs: load "adapter_dir" [base "org/model"]')
+        args["adapter"] = sval(words[1])
+        for i, word in enumerate(words[:-1]):
+            if word.lower() == "base":
+                args["base_model"] = sval(words[i + 1])
+                break
+    elif kw == "merge":
+        args["dir"] = "merged_model"
+        for i, word in enumerate(words[:-1]):
+            if walias(word) == "to":
+                args["dir"] = sval(words[i + 1])
+                break
+    elif kw == "export":
+        options = {}
+        for i, word in enumerate(words[:-1]):
+            key = word.lower().strip(",:")
+            if key in ("format", "precision") and i + 1 < len(words):
+                options[key] = sval(words[i + 1]).lower()
+            if walias(word) == "to":
+                options["file"] = sval(words[i + 1])
+        if options.get("format") != "gguf" or "file" not in options:
+            raise ShikhiError('export needs: export brain format gguf precision f16 to "model.gguf"')
+        options.setdefault("precision", "f16")
+        args.update(options)
+    elif kw == "quantize":
+        if len(words) < 5 or walias(words[2]) != "to":
+            raise ShikhiError('quantize needs: quantize "input.gguf" to q4_k_m "output.gguf"')
+        args.update(input=sval(words[1]), type=sval(words[3]), output=sval(words[4]))
+    elif kw == "smoke_test":
+        args["prompt"] = join_quoted(words, 1) or "Reply with the word READY."
     elif kw == "lowbit":
         if len(words) < 7:
             raise ShikhiError('lowbit needs: lowbit "model.gguf" precision 2 backend llamacpp device cpu')
