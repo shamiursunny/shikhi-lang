@@ -1,0 +1,350 @@
+# Shikhi 0.3.1 — Kaggle GPU Training Pipeline Audit
+
+**Report date:** 2026-12-12  
+**Project:** Shikhi  
+**Repository:** https://github.com/shamiursunny/shikhi-lang  
+**Audited baseline:** Shikhi 0.3.0  
+**Report status:** Diagnostic report; no source-code or checkpoint modifications  
+**Target branch:** `docs/shikhi-0.3.1-training-pipeline-audit-2026-12-12`
+
+---
+
+## 1. Executive summary
+
+A physical Kaggle GPU training run completed for Shikhi 0.3.0 using DistilGPT-2 and LoRA. The run completed one optimizer step, saved an adapter and a Trainer checkpoint, and produced nonzero AdamW moment estimates for six of twelve optimizer parameter entries.
+
+The recovered adapter files and configuration copies were verified byte-for-byte identical across the published output, the Shikhi training output, and the Trainer checkpoint.
+
+Two Tesla T4 GPUs were visible to PyTorch and Hugging Face Trainer reported `n_gpu=2`. However, the saved Trainer configuration was `ParallelMode.NOT_DISTRIBUTED`, with `world_size=1`, `local_rank=-1`, and no initialized distributed process group. The available evidence does **not** establish that GPU 1 participated in the historical training step. The later memory inspection showed GPU 0 allocated 174.94 MB and GPU 1 allocated 0 MB, but those were measurements of the notebook's current state, not a historical utilization trace.
+
+The training run is a successful **GPU training smoke test**, not evidence of meaningful model improvement, generalization, scalable multi-GPU training, or TPU compatibility.
+
+The source audit identified training-time automatic model placement (`device_map="auto"`) and the separate TPU placement path (`device_map="tpu"`) as areas requiring backend-specific validation. These are not yet proven to be the cause of the observed quality limitations. No source-code changes are included in this report.
+
+## 2. Kaggle environment
+
+Reported runtime details:
+
+| Component | Observed value |
+|---|---|
+| Python | 3.13.16 |
+| PyTorch | 2.11.0+cu130 |
+| CUDA | 13.0 |
+| CUDA available | True |
+| GPU count | 2 |
+| GPU 0 | NVIDIA Tesla T4 |
+| GPU 1 | NVIDIA Tesla T4 |
+| Transformers | 5.20.2 |
+| PEFT | 0.21.2 |
+| Accelerate | 1.15.0 |
+| Datasets | 4.8.5 |
+| TorchAO | 0.18.0 |
+
+The initial training attempt encountered an incompatible TorchAO version (0.10.0; the installed Transformers integration required a version newer than 0.16.0). TorchAO was upgraded using:
+
+```bash
+%pip install --no-deps --upgrade "torchao>=0.16.0"
+```
+
+The subsequent training attempt completed. The TPU runtime was not acquired because the Kaggle TPU queue was lengthy; the notebook was switched back to GPU. The absence of `torch-xla` in the GPU runtime is expected and is not evidence of TPU incompatibility.
+
+## 3. Training workload and configuration
+
+The notebook's Shikhi program used:
+
+```text
+mission "Shikhi 0.3.0 physical Kaggle GPU validation"
+
+knowledge "examples/sample_qa.csv" named mydata
+divide mydata 75/25 into trainset, testset
+
+brain "distilgpt2"
+
+teach brain with trainset epochs 1 lora 8 bits 16 device gpu
+
+quiz brain on testset
+
+publish brain to "kaggle_shikhi_gpu_output"
+```
+
+Dataset and split:
+
+- Source: repository file `examples/sample_qa.csv`.
+- Rows loaded: 4.
+- Split seed: 42.
+- Training rows: 3.
+- Test rows: 1.
+- Base model: `distilgpt2`.
+- LoRA rank: 8.
+- LoRA alpha: 16.
+- LoRA dropout: 0.05.
+- Target module observed in the earlier configuration: `c_attn`.
+- `fan_in_fan_out`: true for the GPT-2 Conv1D target module.
+- EOS/PAD token: `<|endoftext|>`, token ID 50256.
+
+This dataset is far too small to support a meaningful quality or generalization claim.
+
+## 4. Training execution result
+
+The notebook recorded the following Trainer metrics:
+
+| Metric | Result |
+|---|---:|
+| Train runtime | 2.327 seconds |
+| Train samples per second | 1.289 |
+| Train steps per second | 0.43 |
+| Train loss | 5.744 |
+| Epoch | 1.0 |
+| Completed steps | 1 |
+| Total configured steps | 1 |
+
+Shikhi's quiz reported:
+
+| Metric | Result |
+|---|---:|
+| Exact match | 0.000 |
+| Token F1 | 0.035 |
+
+These overlap metrics are not semantic-quality measures. The very small evaluation set (one row) makes them highly unstable.
+
+The notebook also emitted warnings about deprecated `torch_dtype`, automatic PEFT `fan_in_fan_out` correction for Conv1D, and Transformers defaulting an unrecognized `loss_type=None` to `ForCausalLMLoss`. These warnings should be reviewed during dependency and compatibility testing, but the recorded run did proceed to completion.
+
+## 5. Adapter and checkpoint recovery
+
+The broad recovery scan located these artifacts under `/kaggle/working/shikhi-lang`:
+
+- `kaggle_shikhi_gpu_output/adapter_model.safetensors`
+- `kaggle_shikhi_gpu_output/adapter_config.json`
+- `.shikhi/trained_adapter/adapter_model.safetensors`
+- `.shikhi/trained_adapter/adapter_config.json`
+- `.shikhi/checkpoints/checkpoint-1/adapter_model.safetensors`
+- `.shikhi/checkpoints/checkpoint-1/adapter_config.json`
+- `.shikhi/checkpoints/checkpoint-1/optimizer.pt`
+- `.shikhi/checkpoints/checkpoint-1/scheduler.pt`
+- `.shikhi/checkpoints/checkpoint-1/rng_state.pth`
+- `.shikhi/checkpoints/checkpoint-1/scaler.pt`
+- `.shikhi/checkpoints/checkpoint-1/training_args.bin`
+- `.shikhi/checkpoints/checkpoint-1/trainer_state.json`
+
+The checkpoint audit found all eight expected Trainer checkpoint files.
+
+### SHA-256 integrity
+
+All three adapter model copies (published output, trained adapter, checkpoint) had the same SHA-256:
+
+```text
+6e68c1d2855c98b8ef25dd4f2fb69c33965ce465dc3c656ef4061f05ffd78018
+```
+
+All three adapter configuration copies had the same SHA-256:
+
+```text
+dd737883e4f0fd1ada395ba02b789984457e2fdd4e1ec846aacc0ab7d276bc6d
+```
+
+This verifies that the recovered copies are byte-for-byte identical. It does not by itself establish model quality.
+
+The cached base model was also found at:
+
+`/root/.cache/huggingface/hub/models--distilgpt2/snapshots/2290a62682d06624634c1f46a6ad5be0f47f38aa/model.safetensors`
+
+Its reported size was 352,824,413 bytes.
+
+The original mounted Kaggle input dataset was not found in the recovery scan. The training source identified in the notebook was the repository's `examples/sample_qa.csv`.
+
+## 6. Optimizer and scheduler evidence
+
+The saved optimizer state contained:
+
+- 12 optimizer state entries.
+- Two parameter groups.
+- Every reported optimizer parameter step counter was 1.
+- Six entries had nonzero `exp_avg` and `exp_avg_sq` norms.
+- Six entries had zero moment norms.
+
+Nonzero `exp_avg` norms for the six entries ranged approximately from 0.01529 to 0.02542. Their corresponding `exp_avg_sq` norms were also nonzero.
+
+This is evidence that the optimizer recorded nonzero gradient-derived state for six parameter entries during the completed step. The six-zero/six-nonzero pattern is consistent with common LoRA A/B initialization behaviour, where one factor is initialized to zero, but the optimizer IDs have not yet been mapped to named LoRA tensors. That explanation remains a hypothesis until the mapping is performed.
+
+The saved scheduler state reported:
+
+- Base learning rates: `[0.0002, 0.0002]`.
+- `last_epoch=1`.
+- `_step_count=2`.
+- Last learning rates: `[0.0, 0.0]`.
+- Scheduler: linear.
+- Warmup steps: 0.
+
+The saved learning rate of zero is consistent with a one-step linear schedule reaching its end after the only training step. It is not proof that the optimizer used a zero learning rate for the parameter update.
+
+Training arguments included:
+
+| Setting | Value |
+|---|---:|
+| Learning rate | 0.0002 |
+| Per-device batch size | 2 |
+| Gradient accumulation | 1 |
+| FP16 | True |
+| BF16 | False |
+| Weight decay | 0.0 |
+| Optimizer | AdamW Torch Fused |
+| Epochs | 1 |
+| Max steps | -1 |
+
+The Trainer state recorded `global_step=1`, `max_steps=1`, `epoch=1.0`, and `train_batch_size=4`. Its `log_history` was empty. The effective batch size of four is consistent with two per-device samples and two GPUs, but it is not sufficient proof that both GPUs executed the step.
+
+The AMP scaler state was:
+
+```python
+{
+    "scale": 65536.0,
+    "growth_factor": 2.0,
+    "backoff_factor": 0.5,
+    "growth_interval": 2000,
+    "_growth_tracker": 1
+}
+```
+
+This shows the scaler state saved after the run. It does not independently prove absence of all numerical instability.
+
+## 7. GPU execution-mode audit
+
+The saved `TrainingArguments` object reported:
+
+| Field | Value |
+|---|---|
+| `n_gpu` | 2 |
+| `world_size` | 1 |
+| `local_rank` | -1 |
+| `device` | `cuda:0` |
+| `parallel_mode` | `ParallelMode.NOT_DISTRIBUTED` |
+| `ddp_backend` | None |
+| `per_device_train_batch_size` | 2 |
+| `gradient_accumulation_steps` | 1 |
+
+The runtime also reported:
+
+- CUDA available: true.
+- GPU count: 2.
+- GPU 0: Tesla T4.
+- GPU 1: Tesla T4.
+- `torch.distributed.is_initialized()`: false.
+- `CUDA_VISIBLE_DEVICES`: unset.
+- `WORLD_SIZE`: unset.
+- `LOCAL_RANK`: unset.
+
+Interpretation:
+
+1. Both GPUs were visible to PyTorch.
+2. Trainer recognized two available GPUs.
+3. No distributed process group or DDP worker was active.
+4. The configuration is consistent with a single-process execution path; it does not establish whether Trainer actually wrapped the model in `torch.nn.DataParallel`.
+5. The later memory inspection showed GPU 0 at 174.94 MB allocated / 238.0 MB reserved and GPU 1 at 0 MB allocated / 0 MB reserved. This was measured after the training run and cannot be treated as a historical utilization trace.
+
+**Conclusion:** two-GPU detection is verified; two-GPU participation in the historical training step is unconfirmed. A future controlled test must inspect the live model wrapper and capture per-device utilization during training.
+
+## 8. Inference-quality diagnostics
+
+Earlier inference checks found:
+
+- An initial generation diagnostic produced newline token ID 198 repeatedly for 40 tokens.
+- A later base-versus-adapter greedy comparison produced identical continuations across five prompts.
+- For the prompt `Question: What is artificial intelligence?\nAnswer:`:
+  - Maximum absolute logit difference: 0.0268173.
+  - Mean absolute logit difference: 0.00851763.
+  - Relative logit difference: 0.00014896 (approximately 0.0149%).
+  - Maximum next-token probability difference: 0.0009884.
+  - Both models selected token ID 35941 (` Artificial`).
+
+The nonzero logit differences indicate the adapter is not numerically identical to the base model. However, the identical greedy continuations and weak quiz scores do not demonstrate meaningful task improvement. Prompt formatting and the tiny dataset remain confounding factors. The earlier newline-only result and later repetitive output have not been conclusively explained.
+
+## 9. Source-code audit
+
+The current `main` branch source was checked against the inspected Kaggle source excerpts. The relevant training implementation is in `shikhi.py`, function `real_train()`.
+
+Relevant code paths:
+
+- `_load_runtime()` uses `device_map="tpu"` for TPU inference and `device_map="auto"` otherwise.
+- `do_merge()` reloads the base model using `device_map="auto"`.
+- `real_train()` creates `quant = None`, configures optional BitsAndBytes quantization, and currently builds model kwargs with:
+  `device_map="tpu"` for TPU, `"cpu"` for CPU, and `"auto"` for other training modes.
+- The model is then prepared for k-bit training when applicable, wrapped with PEFT LoRA, and passed to Hugging Face `Trainer`.
+- `TrainingArguments` sets batch size, learning rate, precision, gradient accumulation, checkpoint strategy, seed and optional evaluation.
+- `trainer.train(resume_from_checkpoint=...)` runs the training loop.
+- The adapter, tokenizer and metadata are saved after training.
+
+### Items requiring engineering validation
+
+**A. Training-time `device_map="auto"`**
+
+Automatic dispatch is not a substitute for selecting a training execution strategy. Validate conventional single-GPU training, single-process multi-GPU behaviour, and DDP separately. For ordinary Trainer-managed CUDA training, prefer a placement strategy compatible with Trainer/Accelerate rather than inference-oriented model dispatch. Preserve any special handling required by supported quantized backends.
+
+**B. Multi-GPU strategy**
+
+The implementation must distinguish visible GPU count from actual parallel execution. Validate the live model wrapper, process topology, device placement and per-GPU activity. Do not infer success from `n_gpu=2` or effective batch size alone.
+
+**C. TPU path**
+
+The current `device_map="tpu"` branch needs verification against the supported PyTorch/XLA and Transformers versions. Do not claim TPU support until a physical TPU training and inference test passes. Keep XLA imports lazy so CPU/GPU installations do not require TPU dependencies.
+
+**D. Precision selection**
+
+Review the interaction among requested device, bit mode, CUDA availability, BF16 capability and Trainer precision flags. Reject unsupported combinations with clear errors. Do not change the current precision policy without regression tests.
+
+**E. Separate training and inference loading**
+
+Training and inference have different placement requirements. Refactor only if tests demonstrate the need, and preserve adapter loading and generation behaviour.
+
+### Notebook NameError clarification
+
+A notebook cell attempted to execute a fragment containing:
+
+```python
+model_kwargs = {
+    "quantization_config": quant,
+    ...
+}
+```
+
+It raised `NameError: name 'quant' is not defined`. In `shikhi.py`, `quant` is a local variable initialized inside `real_train(st)`; it is not defined in the notebook's global namespace. This was an isolated-fragment execution error, not evidence of a project runtime defect. Do not execute isolated source fragments as a substitute for invoking the Shikhi training function.
+
+## 10. Recovery and safety recommendations
+
+- Preserve the existing adapter and checkpoint as the Shikhi 0.3.0 baseline.
+- Do not overwrite or resume from the recovered checkpoint until its manifest/configuration compatibility is verified and a separate recovery copy exists.
+- Use a fresh workspace for controlled training experiments.
+- Pin compatible dependency versions in reproducible test environments; avoid open-ended dependency upgrades in the validation notebook.
+- Record the exact dataset hash, model revision, dependency versions, seed, training configuration and hardware topology for every experiment.
+- Keep TPU dependencies and tests isolated from the GPU runtime.
+
+## 11. Recommended Shikhi 0.3.1 work plan
+
+1. Preserve the 0.3.0 adapter and checkpoint.
+2. Map optimizer parameter IDs to named LoRA tensors to confirm the observed zero/nonzero moment pattern.
+3. Audit the live training model wrapper and placement behaviour.
+4. Implement a controlled multi-step single-GPU CUDA baseline.
+5. Implement and physically verify multi-GPU execution using a supported strategy; distinguish DataParallel from DDP.
+6. Compare base and adapter on a sufficiently sized held-out dataset using appropriate task metrics and qualitative review.
+7. Test checkpoint resume and adapter reload in a fresh workspace.
+8. Validate TPU independently in an actual TPU runtime with a documented XLA stack.
+9. Add automated CPU/GPU/TPU capability and regression tests.
+10. Publish a separate 0.3.1 implementation report after the code and hardware tests are complete.
+
+## 12. Final status
+
+| Capability or claim | Status |
+|---|---|
+| Physical Kaggle GPU training completed | Verified |
+| One optimizer step completed | Verified |
+| Optimizer state recorded for 12 entries | Verified |
+| Nonzero moment state for six entries | Verified |
+| Adapter and checkpoint copies match | Verified by SHA-256 |
+| Two Tesla T4 GPUs detected | Verified |
+| DDP active during the run | Not active |
+| GPU 1 participated in the historical step | Unconfirmed |
+| Multi-GPU training works correctly | Not yet established |
+| Meaningful learning/generalization | Not established |
+| TPU training compatibility | Not tested |
+| Source code modified by this audit | No |
+
+**Overall assessment:** Shikhi 0.3.0 passed a physical Kaggle CUDA training smoke test and produced recoverable, integrity-verified LoRA artifacts. The run does not yet validate meaningful model learning or multi-GPU execution. The next engineering milestone is a controlled, reproducible training-pipeline audit and backend-specific validation for Shikhi 0.3.1.
