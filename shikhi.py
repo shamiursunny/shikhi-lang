@@ -1614,8 +1614,12 @@ def real_train(st):
         if owns_process_group and torch.distributed.is_initialized():
             torch.distributed.destroy_process_group()
     except ShikhiError:
+        if owns_process_group and torch.distributed.is_available() and torch.distributed.is_initialized():
+            torch.distributed.destroy_process_group()
         raise
     except Exception as exc:
+        if owns_process_group and torch.distributed.is_available() and torch.distributed.is_initialized():
+            torch.distributed.destroy_process_group()
         raise ShikhiError(f"training failed: {exc}") from exc
 
 def main(argv=None):
