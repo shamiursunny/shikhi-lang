@@ -39,8 +39,10 @@ class FakeTokenizer:
     eos_token = "</s>"
 
     def __call__(self, texts, **kwargs):
-        return {"input_ids": [[1, 2] for _ in texts],
-                "attention_mask": [[1, 1] for _ in texts]}
+        if isinstance(texts, str):
+            return {"input_ids": [1, 2, 3], "attention_mask": [1, 1, 1]}
+        return {"input_ids": [[1, 2, 3] for _ in texts],
+                "attention_mask": [[1, 1, 1] for _ in texts]}
 
     def save_pretrained(self, path):
         Path(path, "tokenizer_config.json").write_text("{}", encoding="utf-8")
