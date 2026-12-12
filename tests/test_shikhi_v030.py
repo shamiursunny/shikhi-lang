@@ -71,6 +71,40 @@ class DataPreparation030Tests(unittest.TestCase):
         self.assertEqual(shikhi.parse_statement("প্রতিবেদন train")[0], "report")
 
 
+
+    def test_fallback_training_masks_prompt_and_trains_completion(self):
+        class TinyTokenizer:
+            chat_template = None
+            eos_token = "<eos>"
+            def __call__(self, text, **kwargs):
+                return {"input_ids": list(range(1, len(text.split()) + 1))}
+        tokenizer = TinyTokenizer()
+        rows = [{"instruction": "What is Shikhi?", "input": "Context", "output": "A language"}]
+        item = shikhi._tokenize_supervised_rows(tokenizer, rows, max_length=100)[0]
+        self.assertEqual(item["input_ids"], item["attention_mask"])
+        masked = [value for value in item["labels"] if value == -100]
+        targets = [value for value in item["labels"] if value != -100]
+        self.assertTrue(masked)
+        self.assertTrue(targets)
+        self.assertEqual(len(item["labels"]), len(item["input_ids"]))
+
+    def test_native_chat_template_masks_user_turn(self):
+        class ChatTokenizer:
+            chat_template = "mock-template"
+            def apply_chat_template(self, messages, tokenize=True, add_generation_prompt=False):
+                return [1, 2, 3, 4, 5] if messages[-1]["role"] == "assistant" else [1, 2, 3]
+        item = shikhi._tokenize_supervised_rows(
+            ChatTokenizer(), [{"instruction": "question", "output": "answer"}], max_length=20
+        )[0]
+        self.assertEqual(item["labels"], [-100, -100, -100, 4, 5])
+
+    def test_text_only_training_keeps_all_tokens_as_targets(self):
+        class TinyTokenizer:
+            def __call__(self, text, **kwargs):
+                return {"input_ids": [1, 2, 3]}
+        item = shikhi._tokenize_supervised_rows(TinyTokenizer(), [{"text": "corpus text"}])[0]
+        self.assertEqual(item["labels"], [1, 2, 3])
+
     def test_teach_parser_exposes_validation_checkpoint_and_seed_options(self):
         _, args = shikhi.parse_statement(
             "teach brain with trainset epochs 2 save_steps 50 keep_checkpoints 2 validation validset resume auto seed 123"
