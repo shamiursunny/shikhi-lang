@@ -322,7 +322,7 @@ def do_clean(st, args):
 
 def dataset_report(rows):
     columns = sorted({key for row in rows for key in row}) if rows else []
-    fingerprints = [json.dumps(row, ensure_ascii=False, sort_keys=True) for row in rows]
+    fingerprints = [json.dumps(row, ensure_ascii=False, sort_keys=True, default=str) for row in rows]
     return {
         "rows": len(rows), "columns": columns,
         "empty_cells": sum(1 for row in rows for value in row.values() if value is None or not str(value).strip()),
