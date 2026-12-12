@@ -1158,7 +1158,7 @@ def real_train(st):
                 raise ShikhiError(f"checkpoint manifest is unreadable: {exc}") from exc
             if previous_manifest != manifest and complete_checkpoints:
                 raise ShikhiError("checkpoint workspace belongs to a different model, dataset or training configuration; move .shikhi/checkpoints to a new workspace before starting")
-        elif complete_checkpoints and cfg["resume"] == "auto":
+        elif complete_checkpoints:
             raise ShikhiError("cannot safely auto-resume checkpoints without a Shikhi run manifest; move the old checkpoint directory or use a fresh workspace")
         if complete_checkpoints and cfg["resume"] == "none":
             raise ShikhiError("checkpoint files already exist; move .shikhi/checkpoints to a fresh workspace before using resume none")
@@ -1207,7 +1207,11 @@ def real_train(st):
             if candidates:
                 resume_checkpoint = str(max(candidates, key=lambda item: item[0])[1])
         elif cfg["resume"] != "none":
-            candidate = Path(cfg["resume"]).expanduser()
+            candidate = Path(cfg["resume"]).expanduser().resolve()
+            try:
+                candidate.relative_to(checkpoint_dir.resolve())
+            except ValueError as exc:
+                raise ShikhiError("manual resume checkpoints must be inside .shikhi/checkpoints so Shikhi can verify their run manifest") from exc
             if not candidate.is_dir() or not (candidate / "trainer_state.json").is_file():
                 raise ShikhiError(f"invalid checkpoint path: {candidate}")
             resume_checkpoint = str(candidate)
