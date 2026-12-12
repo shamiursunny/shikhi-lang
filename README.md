@@ -2,7 +2,7 @@
 
 **Shikhi** is an experimental bilingual English/Bangla domain-specific language for describing AI data, fine-tuning, evaluation, inference and adapter publishing workflows. Shikhi programs use the `.ai` file extension.
 
-> **Validation status: GPU smoke-tested; not yet production-ready.** Shikhi 0.3.0 has completed a real Kaggle CUDA LoRA training smoke test and produced recoverable adapter/checkpoint artifacts. A separate PyTorch `DataParallel` test also completed ten optimizer steps across two Tesla T4 GPUs. This proves that the Kaggle runtime and PyTorch can execute a two-GPU workload. It does **not** yet prove that Shikhi's Hugging Face Trainer integration uses both GPUs: its own live Trainer wrapper and per-device activity still require verification. Model-quality improvement has not been established on the tiny demonstration dataset, checkpoint resume has not been validated end to end, and TPU execution remains unverified. Treat this release as an experimental technical preview, not a production-ready language/runtime.
+> **Validation status: Shikhi-level two-GPU DataParallel training verified; DDP and production readiness remain unqualified.** On 2026-12-12, Shikhi 0.3.0 completed a 39-step, three-epoch LoRA training run through its actual Hugging Face Trainer integration on two Kaggle Tesla T4 GPUs. Runtime instrumentation observed a `DataParallel` wrapper with `device_ids=[0, 1]`; both GPUs recorded nonzero peak CUDA allocation and sampled utilization. This verifies single-process, single-node DataParallel training for the tested environment. It does not verify DDP, multi-node training, checkpoint resume, robust model quality, or production operation. TPU validation is intentionally deferred and is not part of the current qualification campaign. Treat this release as an experimental technical preview, not a production-ready language/runtime.
 >
 > Shikhi 0.3.0's TPU implementation targets `torch_tpu` on a provisioned Google Cloud TPU VM; Kaggle's PyTorch/XLA runtime is different. GitHub Actions runs deterministic unit tests and mocked simulations; these are not physical-device tests.
 
@@ -10,19 +10,22 @@
 
 | Test | Result | Scope |
 |---|---|---|
-| Kaggle CUDA training smoke test | Passed | One-step LoRA training on a Tesla T4; adapter and checkpoint artifacts saved |
-| Two-GPU PyTorch DataParallel test | Passed | Ten forward/backward/optimizer steps with `device_ids=[0, 1]` on two Tesla T4 GPUs |
-| GPU 0 participation in DataParallel test | Confirmed | 203.25 MB peak allocated CUDA memory |
-| GPU 1 participation in DataParallel test | Confirmed | 63.93 MB peak allocated CUDA memory |
-| Shikhi Hugging Face Trainer multi-GPU integration | Pending | Actual Trainer wrapper and per-GPU activity not yet captured |
-| TPU training/inference | Not verified | No successful physical TPU end-to-end run recorded |
-| Model-quality improvement | Not established | Existing tiny held-out evaluation did not show improvement |
-
-The DataParallel test ran with `WORLD_SIZE=1`, which is expected for single-process DataParallel. It is not a DDP test. Do not interpret this result as proof that Shikhi's own training path is multi-GPU capable.
+| Kaggle CUDA training smoke test | Passed | One-step LoRA training; adapter and checkpoint artifacts saved |
+| Standalone two-GPU PyTorch DataParallel | Passed | Ten optimizer steps across two Tesla T4 GPUs |
+| Shikhi Hugging Face Trainer DataParallel integration | **Passed (Result 50)** | Actual Shikhi run completed 39 steps over three epochs |
+| Shikhi Trainer wrapper | Confirmed | `DataParallel`, `device_ids=[0, 1]`, `n_gpu=2` |
+| GPU 0 participation in Shikhi run | Observed | 637.42 MB peak allocated; sampled utilization peak 60% |
+| GPU 1 participation in Shikhi run | Observed | 236.02 MB peak allocated; sampled utilization peak 60% |
+| Adapter artifact persistence | Passed | Adapter config, safetensors weights and Shikhi metadata present |
+| Single-node DDP | Pending | Next qualification test; not yet run |
+| Multi-node DDP | Pending | Requires at least two networked hosts; Kaggle two-GPU notebook is one node |
+| Checkpoint resume / fresh-process recovery | Pending | Must be verified end to end |
+| Held-out model quality / generalization | Not established | Falling training loss alone is insufficient |
+| TPU training/inference | Deferred | Explicitly excluded from the current test campaign |
 
 ## Production-readiness statement
 
-Shikhi is a working experimental DSL with verified parsing, planning, unit-test coverage and a demonstrated CUDA training smoke test. Production readiness requires additional evidence, including Shikhi-level multi-GPU integration, reproducible multi-step training, meaningful held-out evaluation, checkpoint-resume validation, supported TPU validation (if TPU is advertised), dependency/version compatibility testing and broader regression testing. Until those gates pass, the project is presented as an experimental technical preview.
+Shikhi is a working experimental DSL with verified parsing, planning, unit-test coverage, a CUDA training smoke test, and a demonstrated Shikhi-level two-GPU DataParallel run. Production readiness remains unqualified. Required gates include single-node DDP, true multi-node DDP on at least two hosts, checkpoint resume in a fresh workspace, adapter reload and inference quality on a representative held-out dataset, deterministic/reproducible training, dependency compatibility, security review, regression tests, failure recovery, observability and documented operational limits. TPU is deferred from this campaign and must not be represented as currently validated. Passing the next Kaggle test alone will not certify production readiness.
 
 ## Run a `.ai` program
 
@@ -672,3 +675,50 @@ not expose a portable GPU device selector, so Shikhi deliberately rejects
 
 The current `teach ... bits N` fine-tuning path remains limited to 4, 8, 16 and
 32 bits. Low-bit inference is separate. Simulation and mocked tests do not prove real model quality, actual device execution, memory use or throughput; refer to the maintainer-reported hardware status above for the separate hands-on testing claim.
+
+
+## Result 50: Shikhi two-GPU Trainer integration (2026-12-12)
+
+A controlled Kaggle run invoked Shikhi's actual `real_train()` path with DistilGPT2, a generated 64-row English/Bangla dataset, LoRA rank 8, FP16 and three epochs.
+
+| Evidence | Observed result |
+|---|---:|
+| Training steps | 39 |
+| Epochs | 3 |
+| Trainer wrapper | `DataParallel` |
+| DataParallel device IDs | `[0, 1]` |
+| Trainer `n_gpu` | 2 |
+| Trainer `world_size` | 1 |
+| Parallel mode | `NOT_DISTRIBUTED` |
+| Training runtime | 3.3504 seconds |
+| Training loss reported by Trainer | 5.1059085 |
+| GPU 0 peak allocated memory | 637.42 MB |
+| GPU 1 peak allocated memory | 236.02 MB |
+| GPU 0 sampled utilization peak | 60% |
+| GPU 1 sampled utilization peak | 60% |
+
+The adapter directory contained `adapter_config.json`, `adapter_model.safetensors` and `shikhi_model.json`. Training completed and the expected artifacts were present.
+
+**Conclusion:** Shikhi's tested Hugging Face Trainer integration used single-process DataParallel across both Tesla T4 devices. `world_size=1` is expected for DataParallel. This result does not demonstrate DDP or multi-node support, and the training loss does not establish useful held-out model quality.
+
+## Next qualification: DDP and production-readiness audit
+
+The next test script is `tests/kaggle_ddp_production_qualification.py`. It is designed to:
+
+- launch Shikhi under `torchrun` with two local worker processes;
+- record rank, local rank, world size, process-group state and the actual Trainer wrapper;
+- verify whether each worker enters DDP and whether the training run and adapter artifacts complete;
+- emit per-rank JSON evidence and a conservative production-readiness gate report;
+- support a separately orchestrated two-host run when shared storage and network connectivity are available.
+
+Run from the repository root:
+
+```bash
+python tests/kaggle_ddp_production_qualification.py --launch-local
+```
+
+For multi-node execution, prepare the same dataset/program and evidence directory on shared storage, then run the script's `--worker` mode under `torchrun` on every host with consistent `MASTER_ADDR`, `MASTER_PORT`, `NNODES`, `NODE_RANK` and `NPROC_PER_NODE` values. The script prints the required invocation pattern. Do not mark multi-node support verified until both hosts complete and rank evidence is collected from each.
+
+TPU is intentionally excluded from this qualification campaign. Its status remains deferred/unverified, not passed.
+
+**Production gate:** A passing DDP run is one required engineering milestone, not production certification. Model-quality/generalization, fresh-process checkpoint resume, reproducibility, dependency compatibility, security, regression, failure recovery and operational testing remain independent gates.
