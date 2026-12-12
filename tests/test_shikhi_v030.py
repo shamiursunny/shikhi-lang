@@ -1,0 +1,84 @@
+"""Regression tests for the Shikhi 0.3.0 data-preparation milestone."""
+import unittest
+import shikhi
+
+
+class DataPreparation030Tests(unittest.TestCase):
+    def test_two_way_split_is_seeded_and_preserves_every_row(self):
+        source = [{"instruction": f"q{i}", "output": f"a{i}"} for i in range(20)]
+        first = shikhi.State()
+        second = shikhi.State()
+        first.datasets["raw"] = list(source)
+        second.datasets["raw"] = list(source)
+        args = {"name": "raw", "ratios": [80, 20], "destinations": ["train", "test"], "seed": 17}
+        shikhi.do_divide(first, args)
+        shikhi.do_divide(second, args)
+        self.assertEqual(first.datasets, second.datasets)
+        self.assertEqual(len(first.datasets["train"]), 16)
+        self.assertEqual(len(first.datasets["test"]), 4)
+        combined = first.datasets["train"] + first.datasets["test"]
+        self.assertEqual({row["instruction"] for row in combined}, {row["instruction"] for row in source})
+
+    def test_three_way_split_produces_train_validation_test(self):
+        st = shikhi.State()
+        st.datasets["raw"] = [{"instruction": f"q{i}", "output": f"a{i}"} for i in range(100)]
+        kw, args = shikhi.parse_statement("divide raw 80/10/10 into train, valid, test seed 42")
+        self.assertEqual(kw, "divide")
+        shikhi.do_divide(st, args)
+        self.assertEqual([len(st.datasets[name]) for name in ("train", "valid", "test")], [80, 10, 10])
+        sets = [{row["instruction"] for row in st.datasets[name]} for name in ("train", "valid", "test")]
+        self.assertFalse(sets[0] & sets[1])
+        self.assertFalse(sets[0] & sets[2])
+        self.assertFalse(sets[1] & sets[2])
+
+    def test_split_rejects_too_few_rows_and_name_collisions(self):
+        st = shikhi.State()
+        st.datasets["raw"] = [{"instruction": "q", "output": "a"}]
+        with self.assertRaises(shikhi.ShikhiError):
+            shikhi.do_divide(st, {"name": "raw", "ratios": [80, 10, 10],
+                                  "destinations": ["train", "valid", "test"], "seed": 42})
+        st.datasets["train"] = []
+        with self.assertRaises(shikhi.ShikhiError):
+            shikhi.do_divide(st, {"name": "raw", "ratios": [50, 50],
+                                  "destinations": ["train", "test"], "seed": 42})
+
+    def test_clean_removes_duplicates_and_reports_quality(self):
+        st = shikhi.State()
+        st.datasets["data"] = [
+            {"instruction": "Q", "output": "A"},
+            {"instruction": "Q", "output": "A"},
+            {"instruction": "Q2", "output": ""},
+        ]
+        shikhi.do_clean(st, {"name": "data", "operation": "remove_duplicates"})
+        self.assertEqual(len(st.datasets["data"]), 2)
+        report = shikhi.dataset_report(st.datasets["data"])
+        self.assertEqual(report["rows"], 2)
+        self.assertEqual(report["duplicates"], 0)
+        self.assertEqual(report["empty_cells"], 1)
+
+    def test_clean_max_chars_and_empty_rows(self):
+        st = shikhi.State()
+        st.datasets["data"] = [{"text": ""}, {"text": "short"}, {"text": "this is long"}]
+        shikhi.do_clean(st, {"name": "data", "operation": "remove_empty"})
+        self.assertEqual(len(st.datasets["data"]), 2)
+        shikhi.do_clean(st, {"name": "data", "operation": "max_chars", "limit": 5})
+        self.assertEqual(st.datasets["data"], [{"text": "short"}])
+
+    def test_parser_accepts_clean_and_report_english_and_bangla(self):
+        self.assertEqual(shikhi.parse_statement("clean train remove_duplicates")[0], "clean")
+        self.assertEqual(shikhi.parse_statement("পরিষ্কার train remove_empty")[0], "clean")
+        self.assertEqual(shikhi.parse_statement("report train")[0], "report")
+        self.assertEqual(shikhi.parse_statement("প্রতিবেদন train")[0], "report")
+
+    def test_split_parser_rejects_invalid_percentages(self):
+        for program in (
+            "divide raw 80/30 into train, test",
+            "divide raw 80/10/5 into train, valid, test",
+            "divide raw 80/10/10 into train, valid, test seed nope",
+        ):
+            with self.subTest(program=program), self.assertRaises(shikhi.ShikhiError):
+                shikhi.parse_statement(program)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
