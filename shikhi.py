@@ -998,7 +998,7 @@ def real_train(st):
         from peft import LoraConfig, get_peft_model, prepare_model_for_kbit_training
     except ImportError as exc:
         raise ShikhiError(f"training dependencies are missing: {exc}; install torch, transformers, peft and datasets") from exc
-    cfg = st.teach_cfg
+    cfg = _teach_config(st.teach_cfg)
     rows = st.datasets[cfg["data"]]
     if not rows:
         raise ShikhiError("training data is empty")
