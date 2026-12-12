@@ -131,9 +131,12 @@ def run_baseline_checks() -> dict[str, Any]:
             "error": repr(exc),
         }
 
+    # pip check audits the complete Kaggle image, not only Shikhi's declared
+    # dependencies. Keep global image conflicts visible but non-blocking.
+    checks["pip_dependency_consistency"]["blocking"] = False
+    checks["pip_dependency_consistency"]["scope"] = "entire Kaggle environment; informational"
     required = [
         "python_compileall",
-        "pip_dependency_consistency",
         "pytest_regression_suite",
         "shikhi_syntax_check",
         "shikhi_plan_check",
@@ -359,6 +362,13 @@ def run_worker() -> int:
 
     finally:
         transformers.Trainer = original_trainer
+        # Release NCCL resources on both success and failure. No barrier here:
+        # a peer may already have failed and exited.
+        try:
+            if torch.distributed.is_available() and torch.distributed.is_initialized():
+                torch.distributed.destroy_process_group()
+        except Exception as cleanup_exc:
+            evidence["distributed_cleanup_error"] = repr(cleanup_exc)
         try:
             torch.cuda.synchronize(local_rank)
             evidence["peak_allocated_bytes"] = (
