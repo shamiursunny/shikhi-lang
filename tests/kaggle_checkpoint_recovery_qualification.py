@@ -111,7 +111,7 @@ def run_driver(mode: str) -> int:
         interrupt_evidence.append(json.loads(path.read_text(encoding="utf-8")))
 
     interruption_observed = (
-        interrupted.returncode != 0
+        interrupted.returncode == 0
         and checkpoint.get("found") is True
         and checkpoint.get("all_required_files_present") is True
         and checkpoint.get("global_step", 0) >= 1
