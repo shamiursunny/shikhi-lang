@@ -211,6 +211,14 @@ For instruction/output datasets, the 0.3.0 development trainer uses a model's co
 
 This is a supervised fine-tuning path, not a guarantee that every custom chat template or model architecture is compatible. A real training run is still required to validate a specific model/tokenizer combination.
 
+### Final evaluation reports
+
+A quiz statement can save its metrics to JSON:
+
+    quiz brain on testset save "reports/final-evaluation.json"
+
+The report records the Shikhi version, base-model identifier, dataset name, metric values and a note explaining the limitations of exact match and whitespace-token F1. The report is written locally and will not overwrite an existing file.
+
 ### Model packaging and local deployment tools (0.3.0 development branch)
 
 The feature branch adds these model-lifecycle commands:
