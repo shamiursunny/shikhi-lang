@@ -127,6 +127,24 @@ class DataPreparation030Tests(unittest.TestCase):
         self.assertEqual(shikhi.parse_statement('quantize "model.gguf" to q4_k_m "model-q4.gguf"')[0], "quantize")
         self.assertEqual(shikhi.parse_statement("smoke_test brain")[0], "smoke_test")
 
+
+    def test_smoke_test_brain_uses_default_prompt(self):
+        _, args = shikhi.parse_statement("smoke_test brain")
+        self.assertEqual(args["prompt"], "Reply with the word READY.")
+
+    def test_output_path_rejects_traversal_and_absolute_paths(self):
+        with tempfile.TemporaryDirectory() as directory:
+            previous = os.getcwd()
+            os.chdir(directory)
+            try:
+                with self.assertRaises(shikhi.ShikhiError):
+                    shikhi._safe_output_path("../outside")
+                with self.assertRaises(shikhi.ShikhiError):
+                    shikhi._safe_output_path(os.path.join(directory, "absolute.gguf"))
+                self.assertEqual(shikhi._safe_output_path("inside/model.gguf").name, "model.gguf")
+            finally:
+                os.chdir(previous)
+
     def test_model_lifecycle_plan_does_not_execute_backends(self):
         st = shikhi.State()
         st.dry_run = True
