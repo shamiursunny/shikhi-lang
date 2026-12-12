@@ -9,6 +9,7 @@ from __future__ import annotations
 import os
 import sys
 import tempfile
+import traceback
 import types
 from pathlib import Path
 from unittest.mock import patch
@@ -39,8 +40,11 @@ class FakeTokenizer:
     eos_token = "</s>"
 
     def __call__(self, texts, **kwargs):
-        return {"input_ids": [[1, 2] for _ in texts],
-                "attention_mask": [[1, 1] for _ in texts]}
+        if isinstance(texts, str):
+            ids = list(range(1, len(texts.split()) + 1))
+            return {"input_ids": ids, "attention_mask": [1] * len(ids)}
+        return {"input_ids": [list(range(1, len(text.split()) + 1)) for text in texts],
+                "attention_mask": [[1] * len(text.split()) for text in texts]}
 
     def save_pretrained(self, path):
         Path(path, "tokenizer_config.json").write_text("{}", encoding="utf-8")
@@ -62,8 +66,12 @@ class FakeTrainer:
     def __init__(self, **kwargs):
         self.kwargs = kwargs
 
-    def train(self):
+    def train(self, **kwargs):
+        self.train_kwargs = kwargs
         return {"train_loss": 0.1}
+
+    def evaluate(self):
+        return {"eval_loss": 0.2}
 
 
 class FakeTrainingArguments:
@@ -117,9 +125,10 @@ def run_case(label, *, gpu, bits, estimated_model_gb, expect_success):
 
     st = shikhi.State()
     st.model_id = "simulated/test-model"
-    st.datasets = {"train": [{"instruction": "Question", "output": "Answer"}]}
+    st.datasets = {"train": [{"instruction": "Question", "output": "Answer"}],
+                    "valid": [{"instruction": "Validation question", "output": "Validation answer"}]}
     st.teach_cfg = {"data": "train", "epochs": 1, "lora": 8,
-                    "bits": bits, "lr": 0.0002, "batch": 1}
+                    "bits": bits, "lr": 0.0002, "batch": 1, "validation": "valid"}
 
     with tempfile.TemporaryDirectory() as temp_dir:
         previous_cwd = os.getcwd()
@@ -132,12 +141,19 @@ def run_case(label, *, gpu, bits, estimated_model_gb, expect_success):
                     shikhi.real_train(st)
                     outcome = "success"
                 except shikhi.ShikhiError as exc:
+                    if exc.__cause__ is not None:
+                        traceback.print_exception(type(exc.__cause__), exc.__cause__, exc.__cause__.__traceback__)
                     outcome = f"failure: {exc}"
             success = outcome == "success"
             if success != expect_success:
                 raise AssertionError(f"{label}: expected success={expect_success}, got {outcome}")
             if success and not Path(".shikhi/trained_adapter/adapter_config.json").exists():
                 raise AssertionError(f"{label}: adapter artifact was not created")
+            if success:
+                import json
+                metadata = json.loads(Path(".shikhi/trained_adapter/shikhi_model.json").read_text(encoding="utf-8"))
+                if metadata.get("validation_metrics", {}).get("perplexity") is None:
+                    raise AssertionError(f"{label}: validation perplexity was not recorded")
             print(f"PASS {label}: {outcome}")
         finally:
             os.chdir(previous_cwd)

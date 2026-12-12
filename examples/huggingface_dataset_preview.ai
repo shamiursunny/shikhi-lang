@@ -1,0 +1,5 @@
+# Shikhi 0.3.0 development: fetch a public dataset without notebook Python
+download "BanglaLLM/bangla-alpaca" split train named bangla limit 10000
+clean bangla remove_empty
+clean bangla remove_duplicates
+report bangla

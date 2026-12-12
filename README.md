@@ -174,6 +174,79 @@ hardware performance. See the official
 [PyTorch TPU installation guide](https://docs.pytorch.org/get-started/additional-platforms/)
 and [Hugging Face TPU guide](https://huggingface.co/docs/transformers/main/google_tpu).
 
+### Hugging Face dataset downloads
+
+The development branch adds a native download statement:
+
+    download "BanglaLLM/bangla-alpaca" split train named bangla limit 10000
+
+It uses the optional Hugging Face datasets package, imports the selected split into Shikhi's in-memory dataset registry, and records the dataset identifier, split, imported row count and any licence value exposed by the dataset builder metadata. If metadata does not report a licence, Shikhi tells the user to review it manually. A reported licence is not a legal compatibility assessment. The command performs no network access in --plan or --check mode.
+
+## Shikhi 0.3.0 development: dataset preparation
+
+The 0.3.0 development branch introduces standard-library dataset preparation commands while preserving the existing two-way divide form.
+
+Example workflow (development branch only):
+
+    তথ্য "bangla_data.csv" named rawdata
+    পরিষ্কার rawdata remove_duplicates
+    পরিষ্কার rawdata remove_empty
+    পরিষ্কার rawdata max_chars 3000
+    প্রতিবেদন rawdata
+    ভাগ rawdata 80/10/10 মধ্যে trainset, validset, testset seed 42
+    দেখাও trainset
+
+Supported cleaning operations:
+- remove_empty: remove records whose values are all blank.
+- remove_duplicates: remove exact duplicate records, preserving the first occurrence.
+- max_chars N: remove records whose combined field text exceeds N characters.
+
+Dataset reports include row count, columns, empty-cell count, duplicate count and total character count. Splits are shuffled deterministically with the specified seed and support two-way or three-way ratios. Keep the test split separate from training and validation.
+
+Development status: these commands are being introduced on the feature/shikhi-0.3.0-end-to-end branch. They are not yet part of the default main installation. The 0.3.0 development milestone is not a production release. See SHIKHI_0.3.0_STATUS.md for verified CI results and the remaining live-validation checklist.
+
+### Chat-aware supervised fine-tuning
+
+For instruction/output datasets, the 0.3.0 development trainer uses a model's configured chat template when available. It masks prompt/user tokens with the ignore index and calculates causal-language-model loss on the assistant completion tokens. Models without a chat template use Shikhi's documented instruction/response fallback format. Plain-text corpus rows remain full-sequence language-model training examples.
+
+This is a supervised fine-tuning path, not a guarantee that every custom chat template or model architecture is compatible. A real training run is still required to validate a specific model/tokenizer combination.
+
+### Final evaluation reports
+
+A quiz statement can save its metrics to JSON:
+
+    quiz brain on testset save "reports/final-evaluation.json"
+
+The report records the Shikhi version, base-model identifier, dataset name, metric values and a note explaining the limitations of exact match and whitespace-token F1. The report is written locally and will not overwrite an existing file.
+
+### Model packaging and local deployment tools (0.3.0 development branch)
+
+The feature branch adds these model-lifecycle commands:
+
+- load "adapter_dir" base "org/model": load a previously saved PEFT adapter. Shikhi can infer the base model from its own adapter metadata.
+- merge brain to "merged_model": reload the base model in full precision, merge the adapter, and save a standalone Hugging Face model directory.
+- export brain format gguf precision f16 to "model.gguf": convert the merged model using an existing llama.cpp checkout.
+- quantize "model-f16.gguf" to q4_k_m "model-q4_k_m.gguf": run the locally built llama-quantize executable.
+- smoke_test brain: generate a short response to verify that the loaded model can run inference.
+
+GGUF conversion and quantisation require a local llama.cpp checkout. Set LLAMA_CPP_DIR to its directory; build llama.cpp with the options appropriate to the intended CPU/GPU environment. Shikhi does not clone, compile or install llama.cpp automatically. GGUF architecture support, quantisation type availability, memory requirements and runtime compatibility remain dependent on the upstream build and model. Export commands refuse to overwrite existing output paths.
+
+### Reproducible training options (0.3.0 development branch)
+
+The development branch also accepts these options in a teach statement:
+
+- validation DATASET: evaluate on a separate validation dataset during training.
+- save_steps N: save Trainer checkpoints every N steps (default 200).
+- keep_checkpoints N: retain up to N checkpoints (default 3).
+- resume auto: resume from the latest complete checkpoint when one exists; use resume none to start without automatic recovery.
+- seed N: set the Trainer seed (default 42).
+- max_length N: truncate tokenised examples to N tokens (default 1024).
+- grad_accum N: accumulate gradients over N batches (default 1).
+
+Example: teach brain with trainset epochs 3 lora 16 bits 4 validation validset save_steps 200 keep_checkpoints 3 resume auto seed 42 max_length 1024 grad_accum 4
+
+Checkpoint recovery is based on the Hugging Face Trainer checkpoint format. Shikhi writes a run manifest containing the model identifier, training configuration and train/validation dataset fingerprints, and refuses automatic recovery when an existing checkpoint workspace does not match. It does not guarantee recovery if runtime storage is ephemeral or checkpoint files are incomplete. Store the .shikhi directory on persistent Kaggle output storage if you need it to survive a session reset.
+
 ## Example Shikhi program
 
 ```ai

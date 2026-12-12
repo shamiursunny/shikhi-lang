@@ -35,7 +35,69 @@ Check the installation:
 
 If the shell says `shikhi: command not found`, use `!python shikhi.py run ...` from the repository directory. Keep the current directory at `/kaggle/working/shikhi-lang`: the sample programs refer to files using relative paths.
 
-## 3. Three ways to run a .ai program
+## 3. Shikhi 0.3.0 end-to-end development preview
+
+The default clone command above installs the repository's default branch. To try the new 0.3.0 development features, clone the feature branch explicitly in a separate Kaggle working directory:
+
+```python
+!git clone --branch feature/shikhi-0.3.0-end-to-end --single-branch https://github.com/shamiursunny/shikhi-lang.git /kaggle/working/shikhi-0.3.0
+%cd /kaggle/working/shikhi-0.3.0
+!python -m pip install --upgrade pip
+!python -m pip install -e ".[train,quantization]"
+!python shikhi.py --version
+```
+
+This branch is version 0.3.0-dev1 and remains experimental. Its new training, checkpoint, merge and GGUF workflows have passed mocked CI and syntax tests, but have not yet been independently validated as a complete live Kaggle model-training/export run. Do not interpret the existing maintainer-reported 0.2.1 Kaggle GPU/TPU tests as live validation of this new code.
+
+### One-file Bengali model workflow
+
+Create a Shikhi program that downloads a dataset, cleans it, makes reproducible train/validation/test splits, fine-tunes a model, saves a final evaluation report, merges the adapter and exports a quantised GGUF:
+
+```ai
+mission "Bengali assistant"
+
+download "BanglaLLM/bangla-alpaca" split train named rawdata limit 10000
+clean rawdata remove_empty
+clean rawdata remove_duplicates
+clean rawdata max_chars 3000
+report rawdata
+
+divide rawdata 80/10/10 into trainset, validset, testset seed 42
+
+brain "Qwen/Qwen2.5-1.5B-Instruct"
+teach brain with trainset epochs 1 lora 8 bits 4 device gpu validation validset save_steps 100 keep_checkpoints 3 resume auto seed 42 max_length 1024 grad_accum 4
+
+quiz brain on testset save "evaluation.json"
+merge brain to "merged_bangla_model"
+export brain format gguf precision f16 to "bangla-f16.gguf"
+quantize "bangla-f16.gguf" to q4_k_m "bangla-q4_k_m.gguf"
+smoke_test brain
+```
+
+Run the safety stages before live execution:
+
+```python
+!shikhi run bangla_pipeline.ai --check
+!shikhi run bangla_pipeline.ai --plan
+```
+
+Only run without --plan when you intend to download data/model weights and consume accelerator time. The example's 4-bit training requires a compatible CUDA/bitsandbytes environment. For TPU, use only the supported 16-bit BF16 or 32-bit FP32 route; 4-bit/8-bit TPU training is not enabled by Shikhi.
+
+### GGUF export prerequisite
+
+Shikhi calls a local llama.cpp checkout; it does not clone or build llama.cpp automatically. Example setup:
+
+```python
+!git clone https://github.com/ggml-org/llama.cpp.git /kaggle/working/llama.cpp
+import os
+os.environ["LLAMA_CPP_DIR"] = "/kaggle/working/llama.cpp"
+```
+
+Build llama.cpp for the runtime you selected, then run the Shikhi export and quantize statements. Use a CUDA-enabled llama.cpp build only when the Kaggle GPU runtime and CUDA toolchain support it. A successful Hugging Face training run does not guarantee that model merging or GGUF conversion will fit in available memory or support that model architecture.
+
+The downloaded BanglaLLM dataset reports a GPL-3.0 licence in its repository metadata. Review the dataset terms and the base model licence independently before redistributing a trained or merged model. Shikhi records a reported dataset licence but does not provide a legal licence compatibility determination.
+
+## 4. Three ways to run a .ai program
 
 A Shikhi program is a text file with the `.ai` extension. You can create one with a notebook cell using `%%writefile`, upload one through Kaggle's Add Input panel, or use a repository example.
 
@@ -67,7 +129,7 @@ Runs the program's real operations. Depending on its commands, it can download m
 
 **Important:** `examples/test.ai` is a real training example: it downloads `distilgpt2`, requests LoRA fine-tuning and publishes an adapter. Always run `--check` and `--plan` first. Only run live when you intend to train.
 
-## 4. Create your own Kaggle .ai program
+## 5. Create your own Kaggle .ai program
 
 This example uses the small CSV shipped with the repository. First create the file:
 
@@ -101,7 +163,7 @@ teach brain with trainset epochs 1 lora 8 bits 16 device gpu
 
 Save that alternative as `kaggle_gpu.ai` (or edit the file), then check, preview and run it as described below. The final command without `--plan` performs actual training.
 
-## 5. CPU test
+## 6. CPU test
 
 Select **Settings → Accelerator → None**. Check the environment:
 
@@ -134,7 +196,7 @@ Then run a real CPU training test:
 
 CPU training can be slow. Start with a small dataset and one epoch. A passing syntax check or preview is not proof that training completed.
 
-## 6. GPU test
+## 7. GPU test
 
 1. Select **Settings → Accelerator → GPU** and wait for the session to restart.
 2. Confirm that PyTorch can see CUDA:
@@ -184,7 +246,7 @@ This is not needed for the first GPU test. Shikhi's bitsandbytes route requires 
 
 After confirming compatibility, change the training command to `bits 4` or `bits 8`. Do not assume all Kaggle GPU models or package versions support every configuration.
 
-## 7. Kaggle TPU test and production-ready workflow
+## 8. Kaggle TPU test and production-ready workflow
 
 The maintainer reports that Shikhi has run successfully on Kaggle TPU. The Kaggle TPU workflow is therefore marked **production-ready for the maintainer-tested configuration**. This is a scoped status, not a guarantee for every TPU generation, model, precision or package combination.
 
@@ -233,7 +295,7 @@ A successful live run must complete training and save its adapter. TPU visibilit
 Record the Kaggle TPU generation, Python/PyTorch/Transformers/PEFT versions, model ID, precision, dataset size, exact `.ai` program and command, completion output and saved adapter path. Do not assume an untested model or precision has the same status.
 
 **Implementation boundary:** Shikhi 0.2.1's documented TPU route supports standard BF16/FP32 training; 4-bit/8-bit TPU training is rejected, and existing 2-bit/1.58-bit inference backends are not TPU backends. The successful Kaggle TPU report applies to the configuration the maintainer tested, not to unsupported precision routes.
-## 8. Run tests in Kaggle (no model training)
+## 9. Run tests in Kaggle (no model training)
 
 The unit tests and syntax checks are designed to run without downloading model weights or requiring an accelerator:
 
@@ -248,7 +310,7 @@ The unit tests and syntax checks are designed to run without downloading model w
 
 Unit-test mocks and simulator scripts check deterministic software behaviour. They are not GPU/TPU benchmarks and do not prove physical accelerator execution.
 
-## 9. Low-bit inference examples
+## 10. Low-bit inference examples
 
 Low-bit inference is separate from `teach` fine-tuning.
 
@@ -275,7 +337,7 @@ This requires a `llama-cpp-python` build compiled with CUDA support for the Kagg
 
 This requires Microsoft's BitNet.cpp to be built separately and `BITNET_RUNNER` to point to its `run_inference.py`. Set the model path in `examples/lowbit_158_cpu.ai`. This is 1.58-bit ternary inference, not literal binary 1-bit inference. The current BitNet runner is CPU-only.
 
-## 10. Data, output and Kaggle session storage
+## 11. Data, output and Kaggle session storage
 
 - Upload a CSV through **Add Input** or attach a Kaggle Dataset. Reference its full path, usually under `/kaggle/input/<dataset-name>/...`, in the `knowledge` command.
 - Keep files you want to retain under `/kaggle/working`.
