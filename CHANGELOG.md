@@ -7,5 +7,9 @@
 - Make two-way dataset splits seeded and shuffled.
 - Add three-way train/validation/test splits with explicit reproducible seed.
 - Add standard-library regression tests for the new data-preparation behaviour.
+- Add configurable Trainer checkpoint intervals, retention limits and automatic/manual resume selection.
+- Add optional validation-dataset wiring and reproducible Trainer seed configuration.
+- Record dataset fingerprint, Python/PyTorch/Transformers versions and training configuration in adapter metadata.
+- Add an end-to-end .ai preview example and CI syntax/plan checks.
 
 This is a development milestone, not a stable release. Model training, checkpoint recovery, chat-template training, evaluation improvements, merging, GGUF export and deployment remain future implementation stages.
