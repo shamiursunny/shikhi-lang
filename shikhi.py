@@ -306,7 +306,8 @@ def _teach_config(args):
            "lr": args.get("lr", 2e-4), "batch": args.get("batch", 2),
            "save_steps": args.get("save_steps", 200), "keep_checkpoints": args.get("keep_checkpoints", 3),
            "resume": args.get("resume", "auto"), "validation": args.get("validation"),
-           "seed": args.get("seed", 42)}
+           "seed": args.get("seed", 42), "max_length": args.get("max_length", 1024),
+           "grad_accum": args.get("grad_accum", 1)}
     if not isinstance(cfg["epochs"], int) or not 1 <= cfg["epochs"] <= 100:
         raise ShikhiError("epochs must be an integer from 1 to 100")
     if not isinstance(cfg["lora"], int) or not 1 <= cfg["lora"] <= 256:
@@ -327,6 +328,10 @@ def _teach_config(args):
         raise ShikhiError("keep_checkpoints must be an integer from 1 to 100")
     if not isinstance(cfg["seed"], int):
         raise ShikhiError("seed must be an integer")
+    if not isinstance(cfg["max_length"], int) or not 8 <= cfg["max_length"] <= 131072:
+        raise ShikhiError("max_length must be an integer from 8 to 131072")
+    if not isinstance(cfg["grad_accum"], int) or not 1 <= cfg["grad_accum"] <= 1024:
+        raise ShikhiError("grad_accum must be an integer from 1 to 1024")
     if cfg["resume"] not in ("auto", "none") and not isinstance(cfg["resume"], str):
         raise ShikhiError("resume must be auto, none or a checkpoint path")
     return cfg
@@ -358,12 +363,85 @@ def do_teach(st, args):
 
 
 def _training_text(row):
+    """Readable fallback format for instruction/response and plain-text records."""
     if "instruction" in row and "output" in row:
         extra = row.get("input", "")
-        return f"### Instruction:\n{row.get('instruction', '')}\n{extra}\n\n### Response:\n{row.get('output', '')}"
+        prompt = f"### Instruction:\\n{row.get('instruction', '')}\\n{extra}\\n\\n### Response:\\n"
+        return prompt + str(row.get("output", ""))
     if "text" in row:
         return str(row["text"])
     raise ShikhiError("records need instruction/output or text columns")
+
+
+def _tokenize_supervised_rows(tokenizer, rows, max_length=1024):
+    """Tokenise rows and mask user/prompt tokens so loss is applied to completions."""
+    encoded = []
+    for index, row in enumerate(rows, 1):
+        if "instruction" in row and "output" in row:
+            user_text = str(row["instruction"])
+            if str(row.get("input", "")).strip():
+                user_text += "\\n\\n" + str(row["input"])
+            messages = []
+            if str(row.get("system", "")).strip():
+                messages.append({"role": "system", "content": str(row["system"])})
+            messages.extend([
+                {"role": "user", "content": user_text},
+                {"role": "assistant", "content": str(row["output"])},
+            ])
+            if getattr(tokenizer, "chat_template", None) and callable(getattr(tokenizer, "apply_chat_template", None)):
+                full_ids = tokenizer.apply_chat_template(messages, tokenize=True, add_generation_prompt=False)
+                prompt_ids = tokenizer.apply_chat_template(messages[:-1], tokenize=True, add_generation_prompt=True)
+                if isinstance(full_ids, dict):
+                    full_ids = full_ids["input_ids"]
+                if isinstance(prompt_ids, dict):
+                    prompt_ids = prompt_ids["input_ids"]
+                if hasattr(full_ids, "tolist"):
+                    full_ids = full_ids.tolist()
+                if hasattr(prompt_ids, "tolist"):
+                    prompt_ids = prompt_ids.tolist()
+            else:
+                prompt_text = f"### Instruction:\\n{user_text}\\n\\n### Response:\\n"
+                full_text = prompt_text + str(row["output"])
+                if getattr(tokenizer, "eos_token", None):
+                    full_text += tokenizer.eos_token
+                prompt_ids = tokenizer(prompt_text, add_special_tokens=True)["input_ids"]
+                full_ids = tokenizer(full_text, add_special_tokens=True)["input_ids"]
+            prefix = 0
+            for left, right in zip(prompt_ids, full_ids):
+                if left != right:
+                    break
+                prefix += 1
+            input_ids = list(full_ids[:max_length])
+            labels = ([-100] * min(prefix, len(input_ids))) + input_ids[min(prefix, len(input_ids)):]
+        elif "text" in row:
+            tokenized = tokenizer(str(row["text"]), add_special_tokens=True)
+            input_ids = list(tokenized["input_ids"][:max_length])
+            labels = list(input_ids)
+        else:
+            raise ShikhiError(f"row {index} needs instruction/output or text columns")
+        if not input_ids or not any(label != -100 for label in labels):
+            raise ShikhiError(f"row {index} has no target tokens after tokenisation/truncation; increase max_length or review the record")
+        encoded.append({"input_ids": input_ids, "attention_mask": [1] * len(input_ids), "labels": labels})
+    return encoded
+
+
+def _completion_data_collator(tokenizer, torch):
+    """Pad model inputs and preserve -100 prompt-label masking."""
+    def collate(features):
+        model_features = [{"input_ids": item["input_ids"], "attention_mask": item["attention_mask"]}
+                          for item in features]
+        batch = tokenizer.pad(model_features, padding=True, return_tensors="pt")
+        labels = torch.full_like(batch["input_ids"], -100)
+        for index, item in enumerate(features):
+            values = torch.tensor(item["labels"], dtype=torch.long)
+            length = len(item["labels"])
+            if getattr(tokenizer, "padding_side", "right") == "left":
+                labels[index, -length:] = values
+            else:
+                labels[index, :length] = values
+        batch["labels"] = labels
+        return batch
+    return collate
 
 
 def _load_runtime(st):
@@ -793,9 +871,10 @@ def parse_statement(line):
         args["data"] = sval(words[3])
         defaults = {"epochs": 3, "lora": 16, "bits": 4, "lr": 2e-4, "batch": 2, "device": "auto",
                     "save_steps": 200, "keep_checkpoints": 3, "resume": "auto",
-                    "validation": None, "seed": 42}
+                    "validation": None, "seed": 42, "max_length": 1024, "grad_accum": 1}
         numeric = {"epochs": int, "lora": int, "bits": int, "lr": float, "batch": int,
-                   "save_steps": int, "keep_checkpoints": int, "seed": int}
+                   "save_steps": int, "keep_checkpoints": int, "seed": int,
+                   "max_length": int, "grad_accum": int}
         for i, word in enumerate(words[4:], 4):
             opt = walias(word) or word.lower().strip(",")
             if opt == "for":
@@ -994,7 +1073,7 @@ def real_train(st):
         from datasets import Dataset
         import transformers as transformers_module
         from transformers import (AutoModelForCausalLM, AutoTokenizer, BitsAndBytesConfig,
-                                  DataCollatorForLanguageModeling, Trainer, TrainingArguments)
+                                  Trainer, TrainingArguments)
         from peft import LoraConfig, get_peft_model, prepare_model_for_kbit_training
     except ImportError as exc:
         raise ShikhiError(f"training dependencies are missing: {exc}; install torch, transformers, peft and datasets") from exc
@@ -1046,10 +1125,9 @@ def real_train(st):
                           lora_dropout=0.05, bias="none", task_type="CAUSAL_LM",
                           target_modules=target_modules)
         model = get_peft_model(model, lora)
-        max_length = 1024
-        texts = [_training_text(row) for row in rows]
-        tokenized = tokenizer(texts, truncation=True, max_length=max_length, padding=False)
-        train_dataset = Dataset.from_dict(tokenized)
+        train_features = _tokenize_supervised_rows(tokenizer, rows, cfg["max_length"])
+        train_dataset = Dataset.from_dict({key: [item[key] for item in train_features[0].keys()]
+                                           for key in ("input_ids", "attention_mask", "labels")})
         if len(train_dataset) == 0:
             raise ShikhiError("tokenisation produced no training examples")
         checkpoint_dir.mkdir(parents=True, exist_ok=True)
@@ -1059,9 +1137,9 @@ def real_train(st):
             valid_rows = st.datasets.get(validation_name)
             if not valid_rows:
                 raise ShikhiError(f'validation dataset "{validation_name}" is missing or empty')
-            valid_texts = [_training_text(row) for row in valid_rows]
-            valid_tokens = tokenizer(valid_texts, truncation=True, max_length=1024, padding=False)
-            valid_dataset = Dataset.from_dict(valid_tokens)
+            valid_features = _tokenize_supervised_rows(tokenizer, valid_rows, cfg["max_length"])
+            valid_dataset = Dataset.from_dict({key: [item[key] for item in valid_features[0].keys()]
+                                               for key in ("input_ids", "attention_mask", "labels")})
         use_bf16 = bool(requested_device == "tpu" and cfg["bits"] == 16) or bool(torch.cuda.is_available() and cfg["bits"] in (4, 8)
                         and torch.cuda.is_bf16_supported())
         use_fp16 = bool(torch.cuda.is_available() and not use_bf16
@@ -1070,6 +1148,7 @@ def real_train(st):
             output_dir=str(checkpoint_dir), num_train_epochs=cfg["epochs"],
             per_device_train_batch_size=cfg["batch"], learning_rate=cfg["lr"],
             fp16=use_fp16, bf16=use_bf16, logging_steps=10,
+            gradient_accumulation_steps=cfg["grad_accum"],
             save_strategy="steps", save_steps=cfg["save_steps"],
             save_total_limit=cfg["keep_checkpoints"], report_to=[],
             remove_unused_columns=False, seed=cfg["seed"])
@@ -1083,7 +1162,7 @@ def real_train(st):
                 raise
             training_kwargs["evaluation_strategy"] = training_kwargs.pop("eval_strategy")
             training_args = TrainingArguments(**training_kwargs)
-        collator = DataCollatorForLanguageModeling(tokenizer=tokenizer, mlm=False)
+        collator = _completion_data_collator(tokenizer, torch)
         trainer = Trainer(model=model, args=training_args, train_dataset=train_dataset,
                           eval_dataset=valid_dataset, data_collator=collator)
         resume_checkpoint = None
