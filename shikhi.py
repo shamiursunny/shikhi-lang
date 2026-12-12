@@ -666,6 +666,7 @@ def do_export(st, args):
     if not converter.is_file():
         raise ShikhiError(f"llama.cpp converter not found: {converter}")
     target = _safe_output_path(args["file"], "GGUF output")
+    target.parent.mkdir(parents=True, exist_ok=True)
     if target.suffix.lower() != ".gguf":
         raise ShikhiError("GGUF output filename must end in .gguf")
     command = [sys.executable, str(converter), st.merged_dir, "--outfile", str(target), "--outtype", precision]
@@ -702,6 +703,7 @@ def do_quantize(st, args):
     if quantizer is None:
         raise ShikhiError("llama-quantize executable not found; build llama.cpp first")
     target = _safe_output_path(args["output"], "quantised output")
+    target.parent.mkdir(parents=True, exist_ok=True)
     if target.suffix.lower() != ".gguf":
         raise ShikhiError("quantised output filename must end in .gguf")
     command = [str(quantizer), str(source.resolve()), str(target), quant_type]
