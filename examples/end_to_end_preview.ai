@@ -9,5 +9,5 @@ report rawdata
 divide rawdata 50/25/25 into trainset, validset, testset seed 42
 
 brain "distilgpt2"
-teach brain with trainset epochs 1 lora 8 bits 32 device cpu validation validset save_steps 50 keep_checkpoints 2 resume auto seed 42
+teach brain with trainset epochs 1 lora 8 bits 32 device cpu validation validset save_steps 50 keep_checkpoints 2 resume auto seed 42 max_length 1024 grad_accum 4
 quiz brain on testset
