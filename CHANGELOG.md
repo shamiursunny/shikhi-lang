@@ -9,7 +9,14 @@
 - Add standard-library regression tests for the new data-preparation behaviour.
 - Add configurable Trainer checkpoint intervals, retention limits and automatic/manual resume selection.
 - Add optional validation-dataset wiring and reproducible Trainer seed configuration.
-- Add chat-template-aware supervised fine-tuning with prompt-token loss masking; retain full-sequence training for text-only corpora.\n- Add configurable maximum sequence length and gradient accumulation.\n- Add checkpoint run manifests with model, configuration and dataset fingerprints; reject unsafe resume attempts.\n- Evaluate the validation set during training, select the best validation-loss checkpoint, and persist training/validation metrics including perplexity.\n- Reduce save/evaluation intervals for small validation datasets so short runs still produce evaluation checkpoints.\n- Add saved-adapter loading, full-precision merge, GGUF conversion through local llama.cpp, GGUF quantisation and inference smoke-test commands.\n- Add Hugging Face dataset split downloads with optional row limits and source/licence metadata capture.\n- Add JSON final-evaluation reports with explicit metric limitations.
+- Add chat-template-aware supervised fine-tuning with prompt-token loss masking; retain full-sequence training for text-only corpora.
+- Add configurable maximum sequence length and gradient accumulation.
+- Add checkpoint run manifests with model, configuration and dataset fingerprints; reject unsafe resume attempts.
+- Evaluate the validation set during training, select the best validation-loss checkpoint, and persist training/validation metrics including perplexity.
+- Reduce save/evaluation intervals for small validation datasets so short runs still produce evaluation checkpoints.
+- Add saved-adapter loading, full-precision merge, GGUF conversion through local llama.cpp, GGUF quantisation and inference smoke-test commands.
+- Add Hugging Face dataset split downloads with optional row limits and source/licence metadata capture.
+- Add JSON final-evaluation reports with explicit metric limitations.
 - Record dataset fingerprint, Python/PyTorch/Transformers versions and training configuration in adapter metadata.
 - Add an end-to-end .ai preview example and CI syntax/plan checks.
 
