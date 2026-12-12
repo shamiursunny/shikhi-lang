@@ -117,7 +117,7 @@ Decision: exclude from the commercial training pool.
 
 ## Next execution step
 
-Run a metadata/schema/duplicate audit of MASSIVE 1.1 for `bn-BD` and `en-US` in Kaggle. Do not train. Do not alter Shikhi's training implementation. Keep all three data streams separate:
+Completed: metadata/schema, split, duplicate/leakage, paired-locale, slot syntax, slot-method and annotation-confidence audits of MASSIVE 1.1 for `bn-BD` and `en-US` in Kaggle. Next: materialize and validate baseline, strict and broader derived NLU subsets. Do not train or alter Shikhi's training implementation. Keep all three data streams separate:
 1. monolingual text for language adaptation;
 2. parallel bilingual text for cross-lingual tasks;
 3. instruction/response or task-labelled data for SFT.
@@ -204,3 +204,48 @@ The last two values are not among the three method categories documented in the 
 
 These results qualify the files for continued structural processing with documented exceptions. They do not establish semantic annotation accuracy or production readiness. MASSIVE remains a separate task-oriented intent/slot NLU stream, not generic open-domain SFT.
 
+
+
+## 6. MASSIVE confidence-qualified subset specification
+
+The following criteria were previously agreed and are the controlling definitions for derived subsets. Grammar and spelling judgments remain metadata; they are not eligibility filters.
+
+### Shared slot eligibility
+
+For each paired Bengali/English record ID:
+- If the Bengali record contains one or more annotated slots, require Bengali `slots_score == [1, 1, 1]`.
+- If the Bengali record contains no annotated slots, require Bengali `slots_score == [2, 2, 2]`.
+- Require the Bengali and English `annot_utt` slot-label multisets to match exactly.
+- Do not use `slot_method` count equality as an eligibility condition. It is auxiliary metadata and has documented multiplicity and cross-locale asymmetries described above.
+
+### Intent eligibility
+
+- **Strict:** Bengali `intent_score == [1, 1, 1]`.
+- **Broader:** all three Bengali intent judgments must be in `{1, 2}`; no judgment may be `0`.
+
+### Expected joint counts
+
+These are previously calculated expected counts and must be rechecked against the materialized output:
+
+| Split | Strict | Broader |
+|---|---:|---:|
+| Train | 6,953 | 7,498 |
+| Dev | 1,273 | 1,366 |
+| Test | 1,884 | 2,006 |
+| **Total** | **10,110** | **10,870** |
+
+The full cleaned baseline remains the coverage-preserving dataset. Strict and broader are separate derived subsets and must not replace it. Preserve original IDs, locale, partition, intent, scenario, utterance, annotations, judgments, slot methods and source metadata in each derived record. Keep Bengali and English paired by ID and apply the same eligibility decision to both locales.
+
+The complete cleaned test split remains the primary benchmark. Strict and broader test subsets are diagnostic filtered views only; never replace or relabel the complete test benchmark.
+
+### Required generation checks
+
+After materialization:
+1. Recompute eligibility from raw judgments and parsed slot labels rather than trusting cached counts.
+2. Confirm the observed counts match the expected counts above, or stop and investigate.
+3. Confirm every selected ID exists in both locales and has exactly one record per locale.
+4. Confirm selected Bengali/English IDs match exactly within each split.
+5. Confirm no record was moved between source partitions.
+6. Confirm the full baseline and original test files remain byte-for-byte unchanged.
+7. Generate per-file SHA-256 hashes and a manifest recording criteria, counts, source archive hash, source file hashes and exclusions.
+8. Do not start training as part of this generation step.
