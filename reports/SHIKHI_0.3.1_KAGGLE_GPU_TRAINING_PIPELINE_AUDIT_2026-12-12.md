@@ -348,3 +348,276 @@ It raised `NameError: name 'quant' is not defined`. In `shikhi.py`, `quant` is a
 | Source code modified by this audit | No |
 
 **Overall assessment:** Shikhi 0.3.0 passed a physical Kaggle CUDA training smoke test and produced recoverable, integrity-verified LoRA artifacts. The run does not yet validate meaningful model learning or multi-GPU execution. The next engineering milestone is a controlled, reproducible training-pipeline audit and backend-specific validation for Shikhi 0.3.1.
+
+
+---
+
+# Addendum — Results 34–44 (2026-12-12)
+
+This addendum records the additional Kaggle runtime, source inspection, artifact recovery, integrity, optimizer, scheduler, AMP, and GPU execution evidence supplied after the initial report. It supplements rather than replaces the original audit. No application source code, adapter weights, or checkpoint files were modified.
+
+## A1. Runtime dependency confirmation — Result 34
+
+A subsequent runtime check reported:
+
+| Component | Observed value |
+|---|---|
+| PyTorch | 2.11.0+cu130 |
+| Transformers | 5.20.2 |
+| PEFT | 0.21.2 |
+| Datasets | 4.8.5 |
+| Accelerate | 1.15.0 |
+| CUDA available | True |
+| GPU | Tesla T4 |
+| CUDA runtime | 13.0 |
+
+This reconfirms that the five principal ML packages were importable in the active CUDA runtime and that PyTorch detected a Tesla T4. The output from this particular check did not report GPU count; the separate execution-mode audit below reported two GPUs.
+
+## A2. Additional source-code inspection — Results 35–36
+
+The supplied excerpts establish the following implementation details.
+
+### Runtime state and adapter loading
+
+The application state keeps separate fields for `model_id`, `teach_cfg`, `adapter_dir`, `runtime_model`, `runtime_tokenizer`, `merged_dir`, and `exported_file`.
+
+`_load_runtime(st)`:
+
+- Returns the cached runtime model/tokenizer when both are already populated.
+- Requires both a base model identifier and adapter directory.
+- Loads the tokenizer from the adapter directory and assigns EOS as PAD if PAD is absent.
+- Reads the requested device from `st.teach_cfg`.
+- Uses `device_map="tpu"` after TPU capability/version checks for TPU inference.
+- Uses `device_map="auto"` for non-TPU inference.
+- Loads the PEFT adapter with `PeftModel.from_pretrained` and switches the model to evaluation mode.
+- Caches the model and tokenizer in state.
+
+The generation path formats prompts as an instruction/response template, uses deterministic generation (`do_sample=False`), and moves non-TPU inputs to the first model parameter's device. TPU inputs are left on CPU according to the code comment. Empty decoded answers raise a Shikhi error.
+
+### Training output and checkpoint controls
+
+The visible training implementation uses:
+
+- Adapter output: `.shikhi/trained_adapter`
+- Checkpoint output: `.shikhi/checkpoints`
+- Manifest: `.shikhi/checkpoints/run_manifest.json`
+
+Training refuses to start if the trained-adapter output directory already exists. It discovers complete checkpoints by looking for `checkpoint-*/trainer_state.json`. When a manifest already exists and complete checkpoints are present, a manifest mismatch raises an error rather than silently reusing a checkpoint workspace for a different model, dataset, or training configuration.
+
+The visible code saves the PEFT model and tokenizer to the adapter directory and constructs metadata including the Shikhi version, base model, training configuration, example counts, dataset SHA-256, dataset source, and dataset report.
+
+### Publication and merge
+
+The publication implementation rejects absolute destinations, paths containing `..`, destinations resolving outside the current project, and existing destinations. It copies the adapter directory using `shutil.copytree`.
+
+The visible merge implementation checks for a callable `merge_and_unload`, merges the PEFT model, saves the merged model and tokenizer, copies `shikhi_model.json` when present, and removes the target directory if the merge operation fails.
+
+### Source-inspection limits
+
+The excerpts supplied were partial and duplicated in places. They do not independently establish the complete checkpoint-resume selection logic, successful resume behaviour, the full Trainer invocation, actual DataParallel wrapping, or TPU runtime correctness. Those remain separate validation items.
+
+## A3. Artifact inventory and recovery — Results 37–39
+
+The recovered workspace contains three relevant artifact locations:
+
+1. Published adapter: `kaggle_shikhi_gpu_output/`
+2. Training adapter: `.shikhi/trained_adapter/`
+3. Trainer checkpoint: `.shikhi/checkpoints/checkpoint-1/`
+
+The trained-adapter directory contains the expected six files:
+
+- `README.md`
+- `tokenizer_config.json`
+- `tokenizer.json`
+- `adapter_model.safetensors`
+- `adapter_config.json`
+- `shikhi_model.json`
+
+The checkpoint directory contains the expected eight Trainer files:
+
+- `adapter_model.safetensors`
+- `adapter_config.json`
+- `optimizer.pt`
+- `scheduler.pt`
+- `rng_state.pth`
+- `scaler.pt`
+- `training_args.bin`
+- `trainer_state.json`
+
+The checkpoint root also contains `run_manifest.json`. The broader inventory additionally found a checkpoint README.
+
+The recovery scan reported 12 matching project files under `/kaggle/working`, no matching files under `/kaggle/input`, and the cached DistilGPT2 model weights at:
+
+`/root/.cache/huggingface/hub/models--distilgpt2/snapshots/2290a62682d06624634c1f46a6ad5be0f47f38aa/model.safetensors`
+
+Reported base-model file size: 352,824,413 bytes.
+
+`/kaggle/temp` and `/root/.cache/torch` were unavailable in the scan. No matching files were found under `/tmp`. The lack of a mounted input copy is consistent with the recorded training source being the repository's four-row `examples/sample_qa.csv`.
+
+## A4. Cryptographic integrity — Result 40
+
+The SHA-256 hashes of the three adapter-weight files were identical:
+
+```text
+6e68c1d2855c98b8ef25dd4f2fb69c33965ce465dc3c656ef4061f05ffd78018
+```
+
+The SHA-256 hashes of the three adapter-configuration files were also identical:
+
+```text
+dd737883e4f0fd1ada395ba02b789984457e2fdd4e1ec846aacc0ab7d276bc6d
+```
+
+Copies compared: published output, trained adapter, and checkpoint.
+
+This establishes byte-for-byte identity among the three recovered copies for both files. It establishes copy integrity, not model quality or correctness of the training procedure.
+
+## A5. Trainer state, optimizer, scheduler, and AMP — Results 40–43
+
+### Trainer state
+
+The recovered `trainer_state.json` reported:
+
+| Field | Value |
+|---|---:|
+| Epoch | 1.0 |
+| Global step | 1 |
+| Maximum steps | 1 |
+| Number of train epochs | 1 |
+| Trainer batch size | 4 |
+| Total FLOPs | 27,654,193,152 |
+| Best metric | null |
+| Best checkpoint | null |
+| Log history | Empty |
+| Should save | true |
+| Should stop training | true |
+| Should evaluate | false |
+| Should log | false |
+
+This independently reinforces that the saved run completed one training step. The empty log history means no Trainer log entries were retained in this state; it does not mean that training did not execute.
+
+### Optimizer state
+
+The checkpoint audit found eight expected files and successfully inspected `optimizer.pt`. It contained top-level keys `state` and `param_groups`, 12 optimizer state entries, and two parameter groups.
+
+All 12 entries reported step 1. Six entries had zero moment norms (IDs 0, 2, 4, 6, 8, 10). Six entries had nonzero moments:
+
+| Parameter ID | exp_avg norm | exp_avg_sq norm |
+|---:|---:|---:|
+| 1 | 0.0231973082 | 0.00000276705305 |
+| 3 | 0.0239049438 | 0.00000182871474 |
+| 5 | 0.0254191775 | 0.00000183037525 |
+| 7 | 0.0218777787 | 0.00000156538511 |
+| 9 | 0.0174291153 | 0.000000936764877 |
+| 11 | 0.0152896438 | 0.000000592035860 |
+
+The alternating zero/nonzero pattern is consistent with common LoRA initialization behaviour, but optimizer IDs have not been mapped to named parameters in this evidence set. Treat that explanation as a plausible interpretation, not a proven mapping. Nonzero AdamW moments are evidence of gradient-derived optimizer state, but they do not alone prove a useful parameter update or task learning.
+
+The optimizer parameter groups both showed final learning rate 0.0 and weight decay 0.0.
+
+### Scheduler and training arguments
+
+The scheduler state reported:
+
+| Field | Value |
+|---|---|
+| Base learning rates | [0.0002, 0.0002] |
+| Scheduler | Linear |
+| Last epoch | 1 |
+| Step count | 2 |
+| Last learning rates | [0.0, 0.0] |
+| Warmup steps | 0 |
+| LR lambdas | Two empty/default lambda entries |
+
+The saved training arguments reported:
+
+| Setting | Value |
+|---|---|
+| Learning rate | 0.0002 |
+| Scheduler type | LINEAR |
+| Warmup steps | 0 |
+| Epochs | 1 |
+| max_steps | -1 |
+| Per-device batch size | 2 |
+| Gradient accumulation | 1 |
+| FP16 | true |
+| BF16 | false |
+| Optimizer | ADAMW_TORCH_FUSED |
+| Weight decay | 0.0 |
+
+The final zero learning rate is consistent with the linear scheduler reaching its end after the only training step. It should not be interpreted as proof that the optimizer's only update used a zero learning rate: Trainer normally performs the optimizer step and then advances the scheduler.
+
+### AMP scaler
+
+The saved scaler state was:
+
+```python
+{
+    "scale": 65536.0,
+    "growth_factor": 2.0,
+    "backoff_factor": 0.5,
+    "growth_interval": 2000,
+    "_growth_tracker": 1
+}
+```
+
+This is consistent with an FP16 GradScaler state being saved after the run. It does not independently rule out every numerical issue.
+
+## A6. GPU execution mode — Result 44
+
+The saved execution configuration reported:
+
+| Field | Value |
+|---|---|
+| n_gpu | 2 |
+| world_size | 1 |
+| local_rank | -1 |
+| device | cuda:0 |
+| parallel_mode | ParallelMode.NOT_DISTRIBUTED |
+| ddp_backend | None |
+| Per-device batch size | 2 |
+| Gradient accumulation | 1 |
+
+The active runtime independently detected:
+
+- CUDA available: true.
+- GPU count: 2.
+- GPU 0: Tesla T4.
+- GPU 1: Tesla T4.
+- Distributed process group initialized: false.
+
+The Trainer-computed batch size was reported as four, consistent with two samples per device across two visible GPUs. However, this arithmetic and `n_gpu=2` do not prove that both devices performed computation.
+
+The evidence establishes two-GPU visibility and Trainer recognition of two GPUs. It establishes that DDP/distributed execution was not active. It does not establish whether the model was wrapped in `torch.nn.DataParallel`, and it does not prove GPU 1 participated in the historical step. A post-run memory snapshot is not a substitute for utilization captured during the training step.
+
+## A7. Consolidated evidence status after Results 34–44
+
+| Claim | Status |
+|---|---|
+| Active runtime imports the reported ML packages | Verified by version/import checks |
+| CUDA is available | Verified |
+| Tesla T4 is detected | Verified |
+| Two Tesla T4 devices are visible | Verified in the GPU execution audit |
+| Trainer recognizes two GPUs | Verified (`n_gpu=2`) |
+| DDP/distributed process group was active | No; reported false |
+| Actual DataParallel wrapper was used | Unconfirmed |
+| GPU 1 participated in the historical step | Unconfirmed |
+| One training step completed | Verified by Trainer state and run output |
+| Six optimizer entries contain nonzero moments | Verified |
+| All three adapter weight copies are identical | Verified by SHA-256 |
+| All three adapter configuration copies are identical | Verified by SHA-256 |
+| Checkpoint files are present | Verified by inventory |
+| Checkpoint resume succeeds | Not tested |
+| Adapter reload succeeds | Previously verified |
+| Meaningful task learning/generalization | Not established |
+| TPU training/inference works | Not tested in a TPU runtime |
+
+## A8. Updated overall assessment
+
+The additional evidence strengthens the conclusion that Shikhi 0.3.0 completed a real CUDA-backed, one-step LoRA training smoke test and produced a complete, recoverable checkpoint plus three byte-identical adapter copies. The saved optimizer state contains nonzero moments for six parameter entries, and the AMP scaler state is present.
+
+The two Tesla T4 GPUs were visible and recognized by Trainer, but distributed execution was not active and actual participation of GPU 1 remains unproven. The one-step workload and four-row dataset are insufficient to demonstrate meaningful model learning. The prior base-versus-adapter inference checks and held-out evaluation did not demonstrate a measurable task-quality improvement. TPU remains unvalidated.
+
+The appropriate next validation targets remain: map optimizer IDs to LoRA parameter names; inspect the live Trainer model wrapper during a controlled run; capture per-GPU utilization while training; run a multi-step experiment with a sufficiently sized train/validation/test split; test checkpoint resume in a separate workspace; and conduct TPU validation in a real TPU/XLA runtime. Preserve the existing adapter and checkpoint as the 0.3.0 baseline.
+
+**Scope:** This update is documentation-only. No `shikhi.py`, notebook, adapter, checkpoint, or default-branch file was changed.
