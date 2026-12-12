@@ -285,7 +285,7 @@ def run_local_launcher(workdir_arg: str | None) -> int:
     print("Use NODE_RANK=0 on host 0 and NODE_RANK=1 on host 1.")
     print("Both hosts need compatible environments and access to the shared paths.")
 
-    return 0 if summary["single_node_ddp_pass"] and artifacts_valid else 1
+    return 0 if (summary["single_node_ddp_pass"] and artifacts_valid and baseline_checks["baseline_checks_pass"]) else 1
 
 
 def run_worker() -> int:
