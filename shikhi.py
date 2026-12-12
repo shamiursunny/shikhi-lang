@@ -617,19 +617,32 @@ def do_merge(st, args):
         return
     if not st.adapter_dir or not st.model_id:
         raise ShikhiError("merge requires a trained or loaded adapter; run teach or load first")
-    model, tokenizer = _load_runtime(st)
-    merge_method = getattr(model, "merge_and_unload", None)
-    if not callable(merge_method):
-        raise ShikhiError("the loaded PEFT model does not support merge_and_unload for this adapter method")
+    try:
+        import torch
+        from transformers import AutoModelForCausalLM, AutoTokenizer
+        from peft import PeftModel
+    except ImportError as exc:
+        raise ShikhiError("model merging requires torch, transformers and peft") from exc
     target = _safe_output_path(args["dir"], "merge destination")
     try:
+        # Reload the base model in full precision. Training-time 4/8-bit weights
+        # are not a reliable merge target across PEFT backends.
+        dtype = torch.float16 if torch.cuda.is_available() else torch.float32
+        base = AutoModelForCausalLM.from_pretrained(st.model_id, torch_dtype=dtype, device_map="auto")
+        peft_model = PeftModel.from_pretrained(base, st.adapter_dir)
+        merge_method = getattr(peft_model, "merge_and_unload", None)
+        if not callable(merge_method):
+            raise ShikhiError("the loaded PEFT model does not support merge_and_unload for this adapter method")
         merged = merge_method()
+        tokenizer = AutoTokenizer.from_pretrained(st.adapter_dir)
         target.mkdir(parents=True, exist_ok=False)
         merged.save_pretrained(target)
         tokenizer.save_pretrained(target)
     except Exception as exc:
         if target.exists():
             shutil.rmtree(target, ignore_errors=True)
+        if isinstance(exc, ShikhiError):
+            raise
         raise ShikhiError(f"model merge failed: {exc}") from exc
     st.merged_dir = str(target)
     st.runtime_model = merged
@@ -1093,7 +1106,8 @@ def parse_statement(line):
             raise ShikhiError('quantize needs: quantize "input.gguf" to q4_k_m "output.gguf"')
         args.update(input=sval(words[1]), type=sval(words[3]), output=sval(words[4]))
     elif kw == "smoke_test":
-        args["prompt"] = join_quoted(words, 1) or "Reply with the word READY."
+        prompt_start = 2 if len(words) > 1 and keyword(words[1]) == "brain" else 1
+        args["prompt"] = join_quoted(words, prompt_start) or "Reply with the word READY."
     elif kw == "lowbit":
         if len(words) < 7:
             raise ShikhiError('lowbit needs: lowbit "model.gguf" precision 2 backend llamacpp device cpu')
