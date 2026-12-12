@@ -118,6 +118,18 @@ class DataPreparation030Tests(unittest.TestCase):
         self.assertEqual(cfg["save_steps"], 50)
         self.assertEqual(cfg["validation"], "validset")
 
+
+    def test_checkpoint_manifest_tracks_model_data_and_material_config(self):
+        cfg = {"data": "train", "epochs": 2, "resume": "auto", "bits": 16}
+        rows = [{"instruction": "Q", "output": "A"}]
+        first = shikhi._experiment_manifest("org/model", cfg, rows)
+        same = shikhi._experiment_manifest("org/model", dict(cfg, resume="none"), rows)
+        changed_data = shikhi._experiment_manifest("org/model", cfg, [{"instruction": "Q2", "output": "A"}])
+        changed_model = shikhi._experiment_manifest("org/other", cfg, rows)
+        self.assertEqual(first, same)
+        self.assertNotEqual(first["train_dataset_sha256"], changed_data["train_dataset_sha256"])
+        self.assertNotEqual(first["model_id"], changed_model["model_id"])
+
     def test_teach_checkpoint_options_are_validated(self):
         with self.assertRaises(shikhi.ShikhiError):
             shikhi._teach_config({"data": "train", "save_steps": 0})
