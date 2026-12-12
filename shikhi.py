@@ -1339,20 +1339,46 @@ def _require_tpu_transformers_version(transformers_module):
 
 
 def _require_tpu(torch):
-    """Fail closed unless TorchTPU is registered and a TPU tensor op works."""
+    """Fail closed unless the native TorchTPU device executes a real tensor operation."""
     try:
+        # TorchTPU registers the "tpu" device when torch is imported. Do not
+        # accept an XLA device or generic accelerator visibility as a substitute.
         probe = torch.ones((2, 2), device="tpu")
+        if not str(probe.device).startswith("tpu"):
+            raise RuntimeError(f"expected a TPU tensor, received {probe.device}")
         result = probe @ probe
         # Force execution/materialisation so runtime errors are not deferred.
         result_cpu = result.cpu()
         if tuple(result_cpu.shape) != (2, 2):
             raise RuntimeError("unexpected TPU probe result shape")
+        if not bool(torch.all(result_cpu == 2)):
+            raise RuntimeError("TPU probe returned an incorrect matrix result")
+        return str(probe.device)
     except Exception as exc:
         raise ShikhiError(
-            "TPU was requested but TorchTPU is unavailable or failed its device probe. "
-            "Install torch_tpu on a provisioned Google Cloud TPU VM and verify the TPU runtime. "
+            "TPU was requested but the native TorchTPU device is unavailable or failed its probe. "
+            "Shikhi's current TPU backend requires the torch_tpu package and a registered "
+            "'tpu' device; a legacy PyTorch/XLA 'xla' device is not interchangeable. "
+            "Follow the official TorchTPU installation instructions for a supported TPU runtime. "
             f"Details: {exc}"
         ) from exc
+
+
+def _require_trainer_tpu_device(training_args):
+    """Prevent a TPU request from silently training on CPU or another device."""
+    try:
+        device = training_args.device
+        device_type = getattr(device, "type", str(device).split(":", 1)[0])
+    except Exception as exc:
+        raise ShikhiError(f"could not verify the Trainer's selected TPU device: {exc}") from exc
+    if device_type != "tpu":
+        raise ShikhiError(
+            "TPU was requested, but Hugging Face Trainer selected "
+            f"{device!s} instead. Refusing to continue on a different device. "
+            "Check that torch_tpu is installed, the TPU runtime is active, "
+            "and the installed Transformers/Accelerate versions support TorchTPU."
+        )
+    return str(device)
 
 
 def _experiment_manifest(model_id, cfg, train_rows, validation_rows=None):
@@ -1488,6 +1514,9 @@ def real_train(st):
                 raise
             training_kwargs["evaluation_strategy"] = training_kwargs.pop("eval_strategy")
             training_args = TrainingArguments(**training_kwargs)
+        trainer_device = None
+        if requested_device == "tpu":
+            trainer_device = _require_trainer_tpu_device(training_args)
         collator = _completion_data_collator(tokenizer, torch)
         trainer = Trainer(model=model, args=training_args, train_dataset=train_dataset,
                           eval_dataset=valid_dataset, data_collator=collator)
@@ -1531,6 +1560,7 @@ def real_train(st):
                     "validation_source": st.sources.get(cfg.get("validation")) if cfg.get("validation") else None,
                     "python": sys.version, "torch": getattr(torch, "__version__", "unknown"),
                     "transformers": getattr(transformers_module, "__version__", "unknown"),
+                    "requested_device": requested_device, "trainer_device": trainer_device,
                     "target_modules": target_modules, "effective_save_steps": effective_save_steps, "training_metrics": training_metrics,
                     "validation_metrics": validation_metrics,
                     "evaluation_note": "Exact match and token F1 are simple text-overlap metrics, not semantic quality scores."}
