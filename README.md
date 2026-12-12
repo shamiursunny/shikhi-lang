@@ -98,7 +98,7 @@ Compatibility depends on the model architecture, Python, PyTorch, Transformers, 
 
 ## Kaggle Notebook guide
 
-See **[KAGGLE_GUIDE.md](KAGGLE_GUIDE.md)** for step-by-step instructions to install Shikhi in Kaggle, create and run `.ai` programs, use syntax-check and preview modes, test CPU and CUDA GPU training, run the unit tests, and try the low-bit inference examples.
+Start with the ready-to-run **[Kaggle Quickstart notebook](KAGGLE_QUICKSTART.ipynb)**, or see **[KAGGLE_GUIDE.md](KAGGLE_GUIDE.md)** for step-by-step instructions to install Shikhi in Kaggle, create and run `.ai` programs, use syntax-check and preview modes, test CPU and CUDA GPU training, run the unit tests, and try the low-bit inference examples.
 
 **Kaggle hardware status:** The maintainer reports successful Shikhi operation on Kaggle GPU and Kaggle TPU. These workflows are marked production-ready for the configurations tested. See the guide for setup and reproducibility details.
 
