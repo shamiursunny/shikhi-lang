@@ -1187,6 +1187,9 @@ def real_train(st):
         if valid_dataset is not None:
             training_kwargs["eval_strategy"] = "steps"
             training_kwargs["eval_steps"] = cfg["save_steps"]
+            training_kwargs["load_best_model_at_end"] = True
+            training_kwargs["metric_for_best_model"] = "eval_loss"
+            training_kwargs["greater_is_better"] = False
         try:
             training_args = TrainingArguments(**training_kwargs)
         except TypeError:
@@ -1215,7 +1218,17 @@ def real_train(st):
             if not candidate.is_dir() or not (candidate / "trainer_state.json").is_file():
                 raise ShikhiError(f"invalid checkpoint path: {candidate}")
             resume_checkpoint = str(candidate)
-        trainer.train(resume_from_checkpoint=resume_checkpoint)
+        train_output = trainer.train(resume_from_checkpoint=resume_checkpoint)
+        training_metrics = getattr(train_output, "metrics", None)
+        if training_metrics is None and isinstance(train_output, dict):
+            training_metrics = train_output
+        training_metrics = training_metrics or {}
+        validation_metrics = trainer.evaluate() if valid_dataset is not None else {}
+        if "eval_loss" in validation_metrics:
+            try:
+                validation_metrics["perplexity"] = math.exp(float(validation_metrics["eval_loss"]))
+            except (OverflowError, ValueError, TypeError):
+                validation_metrics["perplexity"] = None
         adapter_dir.mkdir(parents=True, exist_ok=False)
         model.save_pretrained(adapter_dir)
         tokenizer.save_pretrained(adapter_dir)
@@ -1224,7 +1237,8 @@ def real_train(st):
                     "dataset_sha256": __import__("hashlib").sha256(json.dumps(rows, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest(),
                     "python": sys.version, "torch": getattr(torch, "__version__", "unknown"),
                     "transformers": getattr(transformers_module, "__version__", "unknown"),
-                    "target_modules": target_modules,
+                    "target_modules": target_modules, "training_metrics": training_metrics,
+                    "validation_metrics": validation_metrics,
                     "evaluation_note": "Exact match and token F1 are simple text-overlap metrics, not semantic quality scores."}
         (adapter_dir / "shikhi_model.json").write_text(json.dumps(metadata, indent=2), encoding="utf-8")
         st.adapter_dir = str(adapter_dir)
