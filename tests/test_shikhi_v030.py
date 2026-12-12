@@ -175,6 +175,38 @@ class DataPreparation030Tests(unittest.TestCase):
                 os.chdir(previous)
                 os.environ.pop("LLAMA_CPP_DIR", None)
 
+
+    def test_download_parser_and_plan_are_offline(self):
+        _, args = shikhi.parse_statement('download "BanglaLLM/bangla-alpaca" split train named bangla limit 10000')
+        self.assertEqual(args, {"dataset": "BanglaLLM/bangla-alpaca", "split": "train",
+                                "name": "bangla", "limit": 10000})
+        st = shikhi.State()
+        st.dry_run = True
+        shikhi.do_download(st, args)
+        self.assertEqual(st.datasets, {})
+        self.assertEqual(st.steps[0][0], "DOWNLOAD")
+
+    def test_download_records_source_and_reported_license(self):
+        import types
+        class FakeDataset:
+            rows = [{"instruction": "Q", "output": "A"}, {"instruction": "Q2", "output": "A2"}]
+            def __len__(self): return len(self.rows)
+            def select(self, indices):
+                clone = FakeDataset()
+                clone.rows = [self.rows[i] for i in indices]
+                return clone
+            def __iter__(self): return iter(self.rows)
+        fake = types.ModuleType("datasets")
+        fake.load_dataset_builder = lambda dataset_id: types.SimpleNamespace(
+            info=types.SimpleNamespace(license="Apache-2.0"))
+        fake.load_dataset = lambda dataset_id, split: FakeDataset()
+        st = shikhi.State()
+        with patch.dict("sys.modules", {"datasets": fake}):
+            shikhi.do_download(st, {"dataset": "org/data", "split": "train", "name": "data", "limit": 1})
+        self.assertEqual(len(st.datasets["data"]), 1)
+        self.assertEqual(st.sources["data"]["license"], "Apache-2.0")
+        self.assertEqual(st.sources["data"]["rows"], 1)
+
     def test_model_lifecycle_commands_parse(self):
         self.assertEqual(shikhi.parse_statement('load "adapter_dir" base "org/model"')[0], "load")
         self.assertEqual(shikhi.parse_statement('merge brain to "merged_model"')[0], "merge")
