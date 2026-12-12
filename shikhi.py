@@ -302,7 +302,7 @@ def do_clean(st, args):
     elif operation == "remove_duplicates":
         seen, unique = set(), []
         for row in rows:
-            marker = json.dumps(row, ensure_ascii=False, sort_keys=True)
+            marker = json.dumps(row, ensure_ascii=False, sort_keys=True, default=str)
             if marker not in seen:
                 seen.add(marker)
                 unique.append(row)
@@ -1353,7 +1353,7 @@ def _experiment_manifest(model_id, cfg, train_rows, validation_rows=None):
     """Fingerprint the model, datasets and material training settings for safe resume."""
     stable_cfg = {key: value for key, value in cfg.items() if key != "resume"}
     def fingerprint(rows):
-        payload = json.dumps(rows, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+        payload = json.dumps(rows, ensure_ascii=False, sort_keys=True, separators=(",", ":"), default=str)
         return hashlib.sha256(payload.encode("utf-8")).hexdigest()
     return {
         "model_id": model_id,
@@ -1519,7 +1519,7 @@ def real_train(st):
         tokenizer.save_pretrained(adapter_dir)
         metadata = {"shikhi_version": VERSION, "base_model": st.model_id, "config": cfg, "examples": len(rows),
                     "validation_examples": len(st.datasets.get(cfg.get("validation"), [])) if cfg.get("validation") else 0,
-                    "dataset_sha256": hashlib.sha256(json.dumps(rows, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest(),
+                    "dataset_sha256": hashlib.sha256(json.dumps(rows, ensure_ascii=False, sort_keys=True, default=str).encode("utf-8")).hexdigest(),
                     "dataset_source": st.sources.get(cfg["data"]),
                     "dataset_report": dataset_report(rows),
                     "validation_source": st.sources.get(cfg.get("validation")) if cfg.get("validation") else None,
