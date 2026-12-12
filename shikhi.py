@@ -34,7 +34,7 @@ ALIASES = {
     "show": {"show", "দেখাও"}, "help": {"help", "সাহায্য"},
     "agent": {"agent", "সহকারী"}, "lowbit": {"lowbit", "লোবিট"},
     "clean": {"clean", "পরিষ্কার"}, "report": {"report", "প্রতিবেদন"},
-    "load": {"load", "লোড"}, "merge": {"merge", "মার্জ"},
+    "download": {"download", "ডাউনলোড"}, "load": {"load", "লোড"}, "merge": {"merge", "মার্জ"},
     "export": {"export", "রপ্তানি"}, "quantize": {"quantize", "কোয়ান্টাইজ"},
     "smoke_test": {"smoke_test", "স্মোক_টেস্ট"},
 }
@@ -61,6 +61,7 @@ class State:
     def __init__(self):
         self.mission = None
         self.datasets = {}
+        self.sources = {}
         self.model_id = None
         self.teach_cfg = None
         self.adapter_dir = None
@@ -246,6 +247,47 @@ def do_divide(st, args):
     else:
         message = f"\"{name}\" shuffled with seed {seed}: " + " / ".join(f"{key}={value}" for key, value in zip(destinations, counts))
     st.steps.append(("SPLIT", message))
+
+
+def do_download(st, args):
+    dataset_id = args["dataset"].strip()
+    name = _safe_name(args["name"], "dataset name")
+    split = args.get("split", "train")
+    limit = args.get("limit")
+    if not dataset_id or "/" not in dataset_id:
+        raise ShikhiError('download needs a Hugging Face dataset id such as "org/dataset"')
+    if name in st.datasets:
+        raise ShikhiError(f'dataset "{name}" already exists; choose a new name')
+    if limit is not None and (not isinstance(limit, int) or limit < 1):
+        raise ShikhiError("download limit must be a positive integer")
+    if st.dry_run or st.check_only:
+        st.steps.append(("DOWNLOAD", f'preview download of "{dataset_id}" split "{split}" as "{name}"' +
+                         (f" (limit {limit})" if limit else "")))
+        return
+    try:
+        from datasets import load_dataset, load_dataset_builder
+    except ImportError as exc:
+        raise ShikhiError("Hugging Face dataset downloads require the optional datasets package") from exc
+    try:
+        builder = load_dataset_builder(dataset_id)
+        dataset = load_dataset(dataset_id, split=split)
+        if limit is not None and len(dataset) > limit:
+            dataset = dataset.select(range(limit))
+        rows = [dict(row) for row in dataset]
+        if not rows:
+            raise ShikhiError(f'Hugging Face dataset "{dataset_id}" split "{split}" is empty')
+        if not all(isinstance(row, dict) for row in rows):
+            raise ShikhiError("downloaded dataset contains records that are not dictionaries")
+        license_name = getattr(getattr(builder, "info", None), "license", None)
+        st.datasets[name] = rows
+        st.sources[name] = {"provider": "huggingface", "dataset": dataset_id,
+                            "split": split, "rows": len(rows), "license": license_name}
+        st.steps.append(("DOWNLOAD", f'downloaded {len(rows)} rows from "{dataset_id}" split "{split}" as "{name}"' +
+                         (f"; reported licence: {license_name}" if license_name else "; licence not reported by dataset metadata; review it manually")))
+    except ShikhiError:
+        raise
+    except Exception as exc:
+        raise ShikhiError(f'could not download dataset "{dataset_id}" split "{split}": {exc}') from exc
 
 
 def do_clean(st, args):
@@ -841,6 +883,7 @@ def do_help(st, args):
     st.steps.append(("HELP", """SHIKHI — bilingual commands:
   mission / লক্ষ্য       set project goal
   knowledge / তথ্য      load CSV, TSV, TXT, MD or JSON data
+  download / ডাউনলোড    download a Hugging Face dataset split with optional row limit
   divide / ভাগ          shuffled split: divide d 80/10/10 into train, valid, test seed 42
   clean / পরিষ্কার      remove empty rows, duplicates or overlong records
   load / লোড            load a saved LoRA adapter
@@ -924,7 +967,7 @@ def do_agent(st, args):
     raise ShikhiError("invalid agent command")
 
 
-HANDLERS = {"mission": do_mission, "knowledge": do_knowledge, "divide": do_divide,
+HANDLERS = {"mission": do_mission, "knowledge": do_knowledge, "divide": do_divide, "download": do_download,
             "brain": do_brain, "teach": do_teach, "quiz": do_quiz,
             "clean": do_clean, "report": do_report,
             "publish": do_publish, "talk": do_talk, "show": do_show,
@@ -1123,6 +1166,24 @@ def parse_statement(line):
         if missing:
             raise ShikhiError(f'lowbit is missing options: {", ".join(sorted(missing))}')
         args.update(options)
+    elif kw == "download":
+        if len(words) < 2:
+            raise ShikhiError('download needs: download "org/dataset" split train named dataset [limit 10000]')
+        args["dataset"] = sval(words[1])
+        args["split"] = "train"
+        for i, word in enumerate(words[:-1]):
+            key = word.lower().strip(",:")
+            if key == "split":
+                args["split"] = sval(words[i + 1])
+            elif key == "named":
+                args["name"] = sval(words[i + 1])
+            elif key == "limit":
+                try:
+                    args["limit"] = int(words[i + 1])
+                except (IndexError, ValueError) as exc:
+                    raise ShikhiError("download limit must be a positive integer") from exc
+        if "name" not in args:
+            raise ShikhiError("download needs a destination name: named dataset")
     elif kw == "clean":
         if len(words) < 3:
             raise ShikhiError("clean needs: clean dataset remove_empty | remove_duplicates | max_chars N")
