@@ -70,6 +70,26 @@ class DataPreparation030Tests(unittest.TestCase):
         self.assertEqual(shikhi.parse_statement("report train")[0], "report")
         self.assertEqual(shikhi.parse_statement("প্রতিবেদন train")[0], "report")
 
+
+    def test_teach_parser_exposes_validation_checkpoint_and_seed_options(self):
+        _, args = shikhi.parse_statement(
+            "teach brain with trainset epochs 2 save_steps 50 keep_checkpoints 2 validation validset resume auto seed 123"
+        )
+        self.assertEqual(args["save_steps"], 50)
+        self.assertEqual(args["keep_checkpoints"], 2)
+        self.assertEqual(args["validation"], "validset")
+        self.assertEqual(args["resume"], "auto")
+        self.assertEqual(args["seed"], 123)
+        cfg = shikhi._teach_config(args)
+        self.assertEqual(cfg["save_steps"], 50)
+        self.assertEqual(cfg["validation"], "validset")
+
+    def test_teach_checkpoint_options_are_validated(self):
+        with self.assertRaises(shikhi.ShikhiError):
+            shikhi._teach_config({"data": "train", "save_steps": 0})
+        with self.assertRaises(shikhi.ShikhiError):
+            shikhi._teach_config({"data": "train", "keep_checkpoints": 0})
+
     def test_split_parser_rejects_invalid_percentages(self):
         for program in (
             "divide raw 80/30 into train, test",
