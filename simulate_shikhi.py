@@ -9,6 +9,7 @@ from __future__ import annotations
 import os
 import sys
 import tempfile
+import traceback
 import types
 from pathlib import Path
 from unittest.mock import patch
@@ -136,6 +137,8 @@ def run_case(label, *, gpu, bits, estimated_model_gb, expect_success):
                     shikhi.real_train(st)
                     outcome = "success"
                 except shikhi.ShikhiError as exc:
+                    if exc.__cause__ is not None:
+                        traceback.print_exception(type(exc.__cause__), exc.__cause__, exc.__cause__.__traceback__)
                     outcome = f"failure: {exc}"
             success = outcome == "success"
             if success != expect_success:
