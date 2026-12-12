@@ -70,6 +70,9 @@ class FakeTrainer:
         self.train_kwargs = kwargs
         return {"train_loss": 0.1}
 
+    def evaluate(self):
+        return {"eval_loss": 0.2}
+
 
 class FakeTrainingArguments:
     def __init__(self, **kwargs):
@@ -122,9 +125,9 @@ def run_case(label, *, gpu, bits, estimated_model_gb, expect_success):
 
     st = shikhi.State()
     st.model_id = "simulated/test-model"
-    st.datasets = {"train": [{"instruction": "Question", "output": "Answer"}]}
+    st.datasets = {"train": [{"instruction": "Question", "output": "Answer"}],\n                    "valid": [{"instruction": "Validation question", "output": "Validation answer"}]}
     st.teach_cfg = {"data": "train", "epochs": 1, "lora": 8,
-                    "bits": bits, "lr": 0.0002, "batch": 1}
+                    "bits": bits, "lr": 0.0002, "batch": 1, "validation": "valid"}
 
     with tempfile.TemporaryDirectory() as temp_dir:
         previous_cwd = os.getcwd()
@@ -145,6 +148,11 @@ def run_case(label, *, gpu, bits, estimated_model_gb, expect_success):
                 raise AssertionError(f"{label}: expected success={expect_success}, got {outcome}")
             if success and not Path(".shikhi/trained_adapter/adapter_config.json").exists():
                 raise AssertionError(f"{label}: adapter artifact was not created")
+            if success:
+                import json
+                metadata = json.loads(Path(".shikhi/trained_adapter/shikhi_model.json").read_text(encoding="utf-8"))
+                if metadata.get("validation_metrics", {}).get("perplexity") is None:
+                    raise AssertionError(f"{label}: validation perplexity was not recorded")
             print(f"PASS {label}: {outcome}")
         finally:
             os.chdir(previous_cwd)
