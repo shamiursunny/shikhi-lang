@@ -2,7 +2,27 @@
 
 **Shikhi** is an experimental bilingual English/Bangla domain-specific language for describing AI data, fine-tuning, evaluation, inference and adapter publishing workflows. Shikhi programs use the `.ai` file extension.
 
-> **Project status: Alpha.** The maintainer has reported that Shikhi works in a Kaggle environment, but the exact accelerator, model, precision and runtime details have not been independently recorded here. This README therefore documents Kaggle GPU as the supported Shikhi accelerator path and clearly marks Kaggle TPU as unsupported by the current backend. Shikhi 0.3.0's TPU implementation targets `torch_tpu` on a provisioned Google Cloud TPU VM; Kaggle's PyTorch/XLA runtime is different. GitHub Actions runs deterministic unit tests and mocked simulations; these are not physical-device tests.
+> **Validation status: GPU smoke-tested; not yet production-ready.** Shikhi 0.3.0 has completed a real Kaggle CUDA LoRA training smoke test and produced recoverable adapter/checkpoint artifacts. A separate PyTorch `DataParallel` test also completed ten optimizer steps across two Tesla T4 GPUs. This proves that the Kaggle runtime and PyTorch can execute a two-GPU workload. It does **not** yet prove that Shikhi's Hugging Face Trainer integration uses both GPUs: its own live Trainer wrapper and per-device activity still require verification. Model-quality improvement has not been established on the tiny demonstration dataset, checkpoint resume has not been validated end to end, and TPU execution remains unverified. Treat this release as an experimental technical preview, not a production-ready language/runtime.
+>
+> Shikhi 0.3.0's TPU implementation targets `torch_tpu` on a provisioned Google Cloud TPU VM; Kaggle's PyTorch/XLA runtime is different. GitHub Actions runs deterministic unit tests and mocked simulations; these are not physical-device tests.
+
+## Verified accelerator evidence
+
+| Test | Result | Scope |
+|---|---|---|
+| Kaggle CUDA training smoke test | Passed | One-step LoRA training on a Tesla T4; adapter and checkpoint artifacts saved |
+| Two-GPU PyTorch DataParallel test | Passed | Ten forward/backward/optimizer steps with `device_ids=[0, 1]` on two Tesla T4 GPUs |
+| GPU 0 participation in DataParallel test | Confirmed | 203.25 MB peak allocated CUDA memory |
+| GPU 1 participation in DataParallel test | Confirmed | 63.93 MB peak allocated CUDA memory |
+| Shikhi Hugging Face Trainer multi-GPU integration | Pending | Actual Trainer wrapper and per-GPU activity not yet captured |
+| TPU training/inference | Not verified | No successful physical TPU end-to-end run recorded |
+| Model-quality improvement | Not established | Existing tiny held-out evaluation did not show improvement |
+
+The DataParallel test ran with `WORLD_SIZE=1`, which is expected for single-process DataParallel. It is not a DDP test. Do not interpret this result as proof that Shikhi's own training path is multi-GPU capable.
+
+## Production-readiness statement
+
+Shikhi is a working experimental DSL with verified parsing, planning, unit-test coverage and a demonstrated CUDA training smoke test. Production readiness requires additional evidence, including Shikhi-level multi-GPU integration, reproducible multi-step training, meaningful held-out evaluation, checkpoint-resume validation, supported TPU validation (if TPU is advertised), dependency/version compatibility testing and broader regression testing. Until those gates pass, the project is presented as an experimental technical preview.
 
 ## Run a `.ai` program
 
