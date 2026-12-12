@@ -2,6 +2,7 @@
 import os
 import tempfile
 import unittest
+from unittest.mock import patch
 import shikhi
 
 
@@ -121,6 +122,58 @@ class DataPreparation030Tests(unittest.TestCase):
         self.assertEqual(cfg["validation"], "validset")
 
 
+
+
+    def test_gguf_export_uses_local_converter_and_checks_output(self):
+        with tempfile.TemporaryDirectory() as directory:
+            previous = os.getcwd()
+            os.chdir(directory)
+            try:
+                llama = os.path.join(directory, "llama.cpp")
+                os.makedirs(llama, exist_ok=True)
+                converter = os.path.join(llama, "convert_hf_to_gguf.py")
+                open(converter, "w", encoding="utf-8").close()
+                merged = os.path.join(directory, "merged")
+                os.makedirs(merged)
+                os.environ["LLAMA_CPP_DIR"] = llama
+                st = shikhi.State()
+                st.merged_dir = merged
+                def fake_run(command, **kwargs):
+                    output = command[command.index("--outfile") + 1]
+                    with open(output, "wb") as handle:
+                        handle.write(b"GGUF")
+                with patch("subprocess.run", side_effect=fake_run):
+                    shikhi.do_export(st, {"format": "gguf", "precision": "f16", "file": "out/model.gguf"})
+                self.assertTrue(os.path.isfile("out/model.gguf"))
+                self.assertEqual(st.exported_file, os.path.abspath("out/model.gguf"))
+            finally:
+                os.chdir(previous)
+                os.environ.pop("LLAMA_CPP_DIR", None)
+
+    def test_gguf_quantize_uses_local_binary_and_checks_output(self):
+        with tempfile.TemporaryDirectory() as directory:
+            previous = os.getcwd()
+            os.chdir(directory)
+            try:
+                llama = os.path.join(directory, "llama.cpp")
+                binary_dir = os.path.join(llama, "build", "bin")
+                os.makedirs(binary_dir)
+                quantizer = os.path.join(binary_dir, "llama-quantize")
+                open(quantizer, "w", encoding="utf-8").close()
+                with open("input.gguf", "wb") as handle:
+                    handle.write(b"GGUF")
+                os.environ["LLAMA_CPP_DIR"] = llama
+                st = shikhi.State()
+                def fake_run(command, **kwargs):
+                    with open(command[2], "wb") as handle:
+                        handle.write(b"QUANT")
+                with patch("subprocess.run", side_effect=fake_run):
+                    shikhi.do_quantize(st, {"input": "input.gguf", "type": "q4_k_m", "output": "out/model-q4.gguf"})
+                self.assertTrue(os.path.isfile("out/model-q4.gguf"))
+                self.assertEqual(st.exported_file, os.path.abspath("out/model-q4.gguf"))
+            finally:
+                os.chdir(previous)
+                os.environ.pop("LLAMA_CPP_DIR", None)
 
     def test_model_lifecycle_commands_parse(self):
         self.assertEqual(shikhi.parse_statement('load "adapter_dir" base "org/model"')[0], "load")
