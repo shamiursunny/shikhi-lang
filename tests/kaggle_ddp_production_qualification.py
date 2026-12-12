@@ -318,24 +318,51 @@ def run_worker() -> int:
         "error": None,
     }
 
-    class AuditedTrainer(OriginalTrainer):
-        def __init__(self, *args, **kwargs):
-            super().__init__(*args, **kwargs)
-            evidence["trainer_initialized"] = True
-            evidence["trainer_n_gpu"] = self.args.n_gpu
-            evidence["trainer_world_size"] = self.args.world_size
-            evidence["trainer_local_rank"] = self.args.local_rank
-            evidence["parallel_mode"] = str(self.args.parallel_mode)
+    # Instrument the actual Trainer class methods instead of replacing the
+    # class object. This remains effective when Transformers has cached a
+    # lazy-export alias or Shikhi imports Trainer through another export.
+    trainer_classes = []
+    for candidate in (
+        OriginalTrainer,
+        getattr(transformers, "Trainer", None),
+        getattr(transformers_trainer, "Trainer", None),
+    ):
+        if isinstance(candidate, type) and candidate not in trainer_classes:
+            trainer_classes.append(candidate)
 
-        def train(self, *args, **kwargs):
-            result = super().train(*args, **kwargs)
+    original_methods = []
+    for trainer_class in trainer_classes:
+        original_init = trainer_class.__init__
+        original_train = trainer_class.train
+        original_methods.append((trainer_class, original_init, original_train))
+
+        def audited_init(self, *args, __original=original_init, **kwargs):
+            __original(self, *args, **kwargs)
+            evidence["trainer_initialized"] = True
+            evidence["trainer_class"] = type(self).__name__
+            evidence["trainer_n_gpu"] = getattr(self.args, "n_gpu", None)
+            evidence["trainer_world_size"] = getattr(self.args, "world_size", None)
+            evidence["trainer_local_rank"] = getattr(self.args, "local_rank", None)
+            evidence["parallel_mode"] = str(getattr(self.args, "parallel_mode", None))
+            evidence["process_group_initialized_at_trainer_init"] = (
+                torch.distributed.is_available()
+                and torch.distributed.is_initialized()
+            )
+
+        def audited_train(self, *args, __original=original_train, **kwargs):
+            evidence["process_group_initialized_before_train"] = (
+                torch.distributed.is_available()
+                and torch.distributed.is_initialized()
+            )
+            result = __original(self, *args, **kwargs)
             evidence["training_completed"] = True
-            evidence["global_step"] = self.state.global_step
+            evidence["global_step"] = getattr(self.state, "global_step", None)
             evidence["train_metrics"] = getattr(result, "metrics", None)
             wrapped = getattr(self, "model_wrapped", None)
             evidence["trainer_wrapper"] = (
                 type(wrapped).__name__ if wrapped is not None else None
             )
+            evidence["model_class"] = type(getattr(self, "model", None)).__name__
             evidence["trainer_wrapper_is_ddp"] = isinstance(
                 wrapped, torch.nn.parallel.DistributedDataParallel
             )
@@ -343,17 +370,19 @@ def run_worker() -> int:
                 torch.distributed.is_available()
                 and torch.distributed.is_initialized()
             )
+            evidence["process_group_initialized_after_train"] = (
+                evidence["process_group_initialized"]
+            )
             return result
 
-    original_trainer = transformers.Trainer
-    original_module_trainer = transformers_trainer.Trainer
+        trainer_class.__init__ = audited_init
+        trainer_class.train = audited_train
+
     started = time.time()
 
     try:
-        # Patch both the public lazy-export and implementation module so
-        # Shikhi's function-local "from transformers import Trainer" is audited.
-        transformers.Trainer = AuditedTrainer
-        transformers_trainer.Trainer = AuditedTrainer
+        # Trainer methods are patched in-place above, so every import alias
+        # referring to the same class receives the instrumentation.
         import shikhi
 
         os.chdir(workdir)
@@ -366,8 +395,9 @@ def run_worker() -> int:
         evidence["shikhi_run_completed"] = False
 
     finally:
-        transformers.Trainer = original_trainer
-        transformers_trainer.Trainer = original_module_trainer
+        for trainer_class, original_init, original_train in original_methods:
+            trainer_class.__init__ = original_init
+            trainer_class.train = original_train
         # Release NCCL resources on both success and failure. No barrier here:
         # a peer may already have failed and exited.
         try:
