@@ -2,7 +2,7 @@
 
 **Shikhi** is an experimental bilingual English/Bangla domain-specific language for describing AI data, fine-tuning, evaluation, inference and adapter publishing workflows. Shikhi programs use the `.ai` file extension.
 
-> **Deployment status: Production-ready for the maintainer-validated Kaggle GPU and Kaggle TPU workflows.** The maintainer confirms successful operation on both Kaggle GPU and Kaggle TPU. This status is scoped to the workflows actually tested; it is not a blanket certification for every accelerator generation, model, precision, dataset size or dependency combination. The wider Shikhi project remains alpha. GitHub Actions separately runs deterministic unit tests and mocked simulations; CI simulations are not physical-device tests.
+> **Project status: Alpha.** The maintainer has reported successful testing on selected Kaggle GPU and TPU workflows, but the exact Kaggle TPU backend/runtime has not been independently established in this repository. The current Shikhi TPU implementation targets `torch_tpu` on a provisioned Google Cloud TPU VM; Kaggle's PyTorch/XLA runtime is a different backend and is not currently supported by Shikhi 0.3.0. See the hardware-specific guide below. GitHub Actions runs deterministic unit tests and mocked simulations; these are not physical-device tests.
 
 ## Run a `.ai` program
 
@@ -597,12 +597,12 @@ The unit tests use the Python standard library and mocks. The separate simulator
 
 ## Current limitations
 
-- Kaggle GPU and Kaggle TPU workflows are marked production-ready based on maintainer-reported successful testing; exact hardware, model and dependency details are not yet recorded, and broader compatibility remains unverified.
+- Kaggle GPU is the documented accelerator path for Shikhi in Kaggle. Kaggle TPU is not currently supported by Shikhi 0.3.0 because its TPU route targets `torch_tpu`, not Kaggle's PyTorch/XLA runtime.
 - Model architectures may require custom LoRA target modules.
 - `quiz` reports exact-match and token-overlap F1, which are simple text metrics, not semantic quality scores.
 - A separately published adapter cannot yet be reopened in a new Shikhi process through a dedicated `load` command.
 - Provider-generated datasets and programs require network access and should be reviewed before use.
-- The overall Shikhi project remains alpha despite the scoped production-ready status of the maintainer-tested Kaggle GPU and TPU workflows. Do not use it for safety-critical workloads.
+- The overall Shikhi project remains alpha. Do not use it for safety-critical workloads.
 
 ## Licence
 
