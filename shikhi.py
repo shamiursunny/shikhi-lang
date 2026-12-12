@@ -298,7 +298,7 @@ def do_clean(st, args):
     operation = args["operation"]
     before = len(rows)
     if operation == "remove_empty":
-        rows = [row for row in rows if any(str(value).strip() for value in row.values())]
+        rows = [row for row in rows if any(value is not None and str(value).strip() for value in row.values())]
     elif operation == "remove_duplicates":
         seen, unique = set(), []
         for row in rows:
@@ -325,7 +325,7 @@ def dataset_report(rows):
     fingerprints = [json.dumps(row, ensure_ascii=False, sort_keys=True) for row in rows]
     return {
         "rows": len(rows), "columns": columns,
-        "empty_cells": sum(1 for row in rows for value in row.values() if not str(value).strip()),
+        "empty_cells": sum(1 for row in rows for value in row.values() if value is None or not str(value).strip()),
         "duplicates": len(fingerprints) - len(set(fingerprints)),
         "characters": sum(len(str(value)) for row in rows for value in row.values()),
     }
