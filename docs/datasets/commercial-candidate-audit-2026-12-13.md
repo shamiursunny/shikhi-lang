@@ -123,3 +123,84 @@ Run a metadata/schema/duplicate audit of MASSIVE 1.1 for `bn-BD` and `en-US` in 
 3. instruction/response or task-labelled data for SFT.
 
 Production readiness remains **NOT CERTIFIED**.
+
+
+## 5. MASSIVE 1.1 Kaggle structural audit results
+
+Audit date: 2026-12-13  
+Audited locales: `bn-BD` and `en-US`  
+Source archive SHA-256: `4cba5faa11c71437928e17cb1b9b3d8b8e727e7ea363a3a9a8045e19c0491577`
+
+### Raw locale and split integrity
+
+Each locale contains 16,521 records:
+- Train: 11,514
+- Dev: 2,033
+- Test: 2,974
+
+Bengali and English share all 16,521 record IDs. For every paired ID, intent, partition and scenario match. No locale-only IDs were found.
+
+### Annotation syntax and slot counts
+
+The Kaggle parser audit found no malformed bracketed slot annotations in either locale.
+
+| Metric | Bengali | English |
+|---|---:|---:|
+| Records containing slots | 11,121 | 11,126 |
+| Annotated slot occurrences | 16,111 | 16,171 |
+| Malformed annotation records | 0 | 0 |
+
+Slot labels are embedded in `annot_utt`; there is no top-level `slots` field in these JSONL records.
+
+### Bengali `slot_method` consistency
+
+The audit compared the multiset of slot labels parsed from Bengali `annot_utt` with the slot labels listed in `slot_method`. Results:
+
+| Classification | Records |
+|---|---:|
+| Exact slot-label count match | 16,076 |
+| Multiplicity-only difference | 432 |
+| True slot-label-set difference | 13 |
+| Total | 16,521 |
+
+Partition breakdown:
+
+| Partition | Exact match | Multiplicity-only | Label-set difference |
+|---|---:|---:|---:|
+| Train | 11,207 | 295 | 12 |
+| Dev | 1,967 | 66 | 0 |
+| Test | 2,902 | 71 | 1 |
+
+The 432 multiplicity-only cases contain the same set of slot labels in both structures, but one or more labels occur a different number of times. This indicates that `slot_method` must not be interpreted as a one-entry-per-slot-occurrence alignment structure. It may describe slot-type-level translation/localization decisions.
+
+The 13 label-set differences all have one or more method-only labels; no Bengali annotation-only labels were found. A paired English inspection of all 13 IDs found that every method-only label is present in that record's English `annot_utt` but absent from its Bengali `annot_utt`. This is evidence of cross-locale annotation asymmetry, not proof that the Bengali annotations should be automatically amended. Examples include:
+- ID `1134`: English has `time`; Bengali has only `timeofday`.
+- ID `2350` (test): English has `house_place`; Bengali has only `color_type`.
+- ID `5641`: English has `music_genre`; Bengali has no annotated slot.
+
+Do not copy English slot annotations into Bengali automatically. The Bengali wording and span must be independently validated before any annotation correction. Preserve all source records, including the test record, unchanged.
+
+### Method value variants
+
+The Bengali method values counted:
+- `translation`: 10,093
+- `localization`: 4,636
+- `unchanged`: 948
+- `unchanged_translation`: 7
+- `unchanged_localization`: 6
+
+The last two values are not among the three method categories documented in the official schema description. Preserve them verbatim and flag them as undocumented variants. Do not silently map them to `translation`, `localization` or `unchanged`.
+
+### Qualification and processing policy
+
+1. Treat `annot_utt` as the source of slot occurrence labels and spans.
+2. Treat `slot_method` as auxiliary method metadata, not as a per-occurrence slot alignment.
+3. Do not filter records solely because of multiplicity-only differences.
+4. Flag the 13 cross-locale label-set asymmetries for review; do not automatically repair or exclude them.
+5. Preserve undocumented method values verbatim and report them in the audit manifest.
+6. Keep the original test partition immutable.
+7. Keep paired locale IDs aligned in any derived datasets.
+8. Slot-type multiset agreement across locales is a structural diagnostic only; it does not establish exact span alignment or semantic correctness.
+
+These results qualify the files for continued structural processing with documented exceptions. They do not establish semantic annotation accuracy or production readiness. MASSIVE remains a separate task-oriented intent/slot NLU stream, not generic open-domain SFT.
+
