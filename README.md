@@ -197,6 +197,12 @@ Dataset reports include row count, columns, empty-cell count, duplicate count an
 
 Development status: these commands are being introduced on the feature/shikhi-0.3.0-end-to-end branch. They are not yet part of the default main installation. The 0.3.0 development milestone is not a production release.
 
+### Chat-aware supervised fine-tuning
+
+For instruction/output datasets, the 0.3.0 development trainer uses a model's configured chat template when available. It masks prompt/user tokens with the ignore index and calculates causal-language-model loss on the assistant completion tokens. Models without a chat template use Shikhi's documented instruction/response fallback format. Plain-text corpus rows remain full-sequence language-model training examples.
+
+This is a supervised fine-tuning path, not a guarantee that every custom chat template or model architecture is compatible. A real training run is still required to validate a specific model/tokenizer combination.
+
 ### Reproducible training options (0.3.0 development branch)
 
 The development branch also accepts these options in a teach statement:
@@ -205,9 +211,9 @@ The development branch also accepts these options in a teach statement:
 - save_steps N: save Trainer checkpoints every N steps (default 200).
 - keep_checkpoints N: retain up to N checkpoints (default 3).
 - resume auto: resume from the latest complete checkpoint when one exists; use resume none to start without automatic recovery.
-- seed N: set the Trainer seed (default 42).
+- seed N: set the Trainer seed (default 42).\n- max_length N: truncate tokenised examples to N tokens (default 1024).\n- grad_accum N: accumulate gradients over N batches (default 1).
 
-Example: teach brain with trainset epochs 3 lora 16 bits 4 validation validset save_steps 200 keep_checkpoints 3 resume auto seed 42
+Example: teach brain with trainset epochs 3 lora 16 bits 4 validation validset save_steps 200 keep_checkpoints 3 resume auto seed 42 max_length 1024 grad_accum 4
 
 Checkpoint recovery is based on the Hugging Face Trainer checkpoint format. It does not guarantee recovery if the runtime storage is ephemeral or checkpoint files are incomplete. Store the .shikhi directory on persistent Kaggle output storage if you need it to survive a session reset. Checkpoint/configuration compatibility validation is still being developed.
 
