@@ -115,7 +115,7 @@ def run_driver(mode: str) -> int:
         and checkpoint.get("found") is True
         and checkpoint.get("all_required_files_present") is True
         and checkpoint.get("global_step", 0) >= 1
-        and bool(interrupt_evidence)
+        and len(interrupt_evidence) == nproc
         and all(item.get("controlled_interruption") is True for item in interrupt_evidence)
     )
 
