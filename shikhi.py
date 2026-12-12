@@ -342,6 +342,15 @@ def do_teach(st, args):
         raise ShikhiError(f'dataset "{data}" is empty')
     cfg = _teach_config(args)
     cfg["data"] = data
+    # Validate training/validation records before importing ML packages or downloading a model.
+    for dataset_name in (data, cfg.get("validation")):
+        if dataset_name:
+            if dataset_name not in st.datasets or not st.datasets[dataset_name]:
+                raise ShikhiError(f'dataset "{dataset_name}" is missing or empty')
+            for row in st.datasets[dataset_name]:
+                _training_text(row)
+    if cfg.get("validation") == data:
+        raise ShikhiError("validation dataset must be different from the training dataset")
     st.teach_cfg = cfg
     st.steps.append(("TEACH", f'train {st.model_id} with "{data}" for {cfg["epochs"]} epochs ({len(st.datasets[data])} examples)'))
     if not st.dry_run and not st.check_only:
@@ -792,7 +801,8 @@ def parse_statement(line):
             if opt == "for":
                 continue
             if opt in ("validation", "resume") and i + 1 < len(words):
-                defaults[opt] = sval(words[i + 1]).lower() if opt == "resume" else sval(words[i + 1])
+                value = sval(words[i + 1])
+                defaults[opt] = value.lower() if opt == "resume" and value.lower() in ("auto", "none") else value
                 continue
             if opt == "device" and i + 1 < len(words):
                 defaults["device"] = sval(words[i + 1]).lower()
