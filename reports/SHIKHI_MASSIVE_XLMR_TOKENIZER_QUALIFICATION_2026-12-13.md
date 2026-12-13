@@ -2,7 +2,7 @@
 
 **Audit date:** 2026-12-13  
 **Repository:** `shamiursunny/shikhi-lang`  
-**Status:** Tokenizer/offset compatibility passed for the tested baseline dataset; NLU model performance is not evaluated.
+**Status:** Tokenizer/offset compatibility and the current structural BIO projection audit passed for the tested baseline dataset. Independent BIO span reconstruction and NLU model performance remain unevaluated.
 
 ## 1. Purpose and scope
 
@@ -113,7 +113,7 @@ The audit does not establish:
 
 - intent classification accuracy, macro-F1, or per-intent performance;
 - slot-filling precision, recall, or F1;
-- BIO-label projection correctness or label-transition validity;
+- independent exact reconstruction of original character-level slot spans from projected BIO labels;
 - cross-lingual transfer quality or fairness between Bengali and English;
 - robustness to text outside this dataset;
 - model memory, throughput, GPU/TPU training behavior, or deployment readiness.
@@ -129,3 +129,59 @@ The next data-pipeline qualification should generate BIO labels from the charact
 - Full audit: all records from all six baseline JSONL files.
 - No HF authentication token was configured; public tokenizer downloads nevertheless completed successfully.
 - Dataset contents were read-only inputs during this audit.
+
+
+## 10. XLM-R offset behavior and structural BIO projection audit
+
+A subsequent investigation examined XLM-R fast-tokenizer offsets in Bengali utterances containing Unicode format controls and standalone SentencePiece metaspace tokens.
+
+### Offset findings
+
+- The tokenizer's normalizer maps Bengali U+200C ZERO WIDTH NON-JOINER, U+200D ZERO WIDTH JOINER, and U+200B ZERO WIDTH SPACE to spaces in its normalized representation.
+- These characters remain present in the original dataset strings. At least two observed examples place ZWNJ or ZWJ inside an annotated `music_genre` slot value.
+- A standalone token displayed as `▁` can have an offset over meaningful original text, including a Bengali virama. It must not be discarded indiscriminately.
+- In the tested examples, standalone `▁` tokens were treated as redundant only when their complete offset span was also covered by another non-marker token.
+- Original utterance strings and annotations were not normalized or modified.
+
+### Full-dataset structural BIO projection results
+
+The follow-up Kaggle audit processed all six baseline JSONL files using `FacebookAI/xlm-roberta-base` in fast-tokenizer mode.
+
+| Locale / split | Records | Annotated slots | Projected slots | Projected tokens |
+|---|---:|---:|---:|---:|
+| bn-BD train | 11,166 | 11,061 | 11,061 | 34,005 |
+| bn-BD dev | 2,002 | 1,990 | 1,990 | 6,032 |
+| bn-BD test | 2,974 | 2,811 | 2,811 | 8,650 |
+| en-US train | 11,166 | 11,117 | 11,117 | 25,620 |
+| en-US dev | 2,002 | 1,989 | 1,989 | 4,524 |
+| en-US test | 2,974 | 2,815 | 2,815 | 6,550 |
+| **Total** | **32,284** | **31,783** | **31,783** | **85,381** |
+
+The audit also identified 5,273 redundant standalone metaspace token positions under the conditional rule described above.
+
+### Reported structural checks
+
+| Check | Result |
+|---|---:|
+| Annotation reconstruction failures | 0 |
+| Invalid tokenizer offsets | 0 |
+| Uncovered ordinary non-whitespace characters | 0 |
+| Multiply covered ordinary non-whitespace characters | 0 |
+| Slots without projected tokens | 0 |
+| Tokens crossing slot boundaries | 0 |
+| Token-label conflicts | 0 |
+| Noncontinuous slot sequences | 0 |
+| Invalid BIO transitions under the audit's effective-token sequence | 0 |
+| Exceptions reported | 0 |
+
+**Structural BIO projection audit: PASS** for the checks implemented in the Kaggle script.
+
+### Interpretation and limitations
+
+This pass confirms that the implemented projection procedure assigned tokens to all 31,783 annotated slots and passed its offset, coverage, conflict, continuity, and BIO-transition checks. It is a structural qualification result, not an independent proof that every projected BIO sequence reconstructs the exact original character-level slot span.
+
+The projection and transition checks share the same token-selection assumptions. In particular, the audit's character-coverage check excludes Unicode categories beginning with `C`, and the redundant-metaspace rule is specific to the observed XLM-R offset behavior. These choices require careful preservation and explicit accounting in any final data-preparation implementation.
+
+The next required qualification is an independent reconstruction audit: decode projected BIO labels into token spans, map those spans back to original character offsets, and compare slot type and character span/value against the source annotations. Any format-control code point not represented by token offsets must be reported explicitly rather than silently normalized or removed.
+
+No model training was performed, no training artifacts were created, no dataset files were modified, and no application/source code was changed during this follow-up audit.
