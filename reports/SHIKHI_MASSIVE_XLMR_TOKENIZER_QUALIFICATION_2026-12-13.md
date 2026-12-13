@@ -2,7 +2,7 @@
 
 **Audit date:** 2026-12-13  
 **Repository:** `shamiursunny/shikhi-lang`  
-**Status:** Tokenizer/offset compatibility and the current structural BIO projection audit passed for the tested baseline dataset. Independent BIO span reconstruction and NLU model performance remain unevaluated.
+**Status:** Tokenizer/offset compatibility, structural BIO projection, and corrected character-first BIO round-trip consistency checks passed for the tested baseline dataset. NLU model performance and production readiness remain unevaluated.
 
 ## 1. Purpose and scope
 
@@ -107,18 +107,18 @@ mBERT also passed the tested slot-boundary checks, but produced 2,402 Bengali un
 
 This is a tokenizer and character-offset compatibility decision only. It does **not** certify model quality, production readiness, or suitability as a replacement for Shikhi's existing generative language-model pipeline.
 
-## 8. Limitations and required next qualification
+## 8. Limitations
 
 The audit does not establish:
 
 - intent classification accuracy, macro-F1, or per-intent performance;
 - slot-filling precision, recall, or F1;
-- independent exact reconstruction of original character-level slot spans from projected BIO labels;
 - cross-lingual transfer quality or fairness between Bengali and English;
 - robustness to text outside this dataset;
-- model memory, throughput, GPU/TPU training behavior, or deployment readiness.
+- model memory, throughput, GPU/TPU training behavior, or deployment readiness;
+- external human-reviewed correctness of the source annotations.
 
-The next data-pipeline qualification should generate BIO labels from the character spans and verify token coverage, no conflicting labels, no lost slots, and consistent global label mappings. Model training should remain a separate, explicitly approved stage after that audit.
+The corrected character-first audit below establishes implementation-level projection and round-trip consistency under the tested tokenizer-offset assumptions. It is not an external gold-standard review.
 
 ## 9. Reproducibility notes
 
@@ -137,7 +137,7 @@ A subsequent investigation examined XLM-R fast-tokenizer offsets in Bengali utte
 ### Offset findings
 
 - The tokenizer's normalizer maps Bengali U+200C ZERO WIDTH NON-JOINER, U+200D ZERO WIDTH JOINER, and U+200B ZERO WIDTH SPACE to spaces in its normalized representation.
-- These characters remain present in the original dataset strings. At least two observed examples place ZWNJ or ZWJ inside an annotated `music_genre` slot value.
+- These characters remain present in the original dataset strings. Observed examples place ZWNJ or ZWJ inside annotated slot values.
 - A standalone token displayed as `▁` can have an offset over meaningful original text, including a Bengali virama. It must not be discarded indiscriminately.
 - In the tested examples, standalone `▁` tokens were treated as redundant only when their complete offset span was also covered by another non-marker token.
 - Original utterance strings and annotations were not normalized or modified.
@@ -177,46 +177,68 @@ The audit also identified 5,273 redundant standalone metaspace token positions u
 
 ### Interpretation and limitations
 
-This pass confirms that the implemented projection procedure assigned tokens to all 31,783 annotated slots and passed its offset, coverage, conflict, continuity, and BIO-transition checks. It is a structural qualification result, not an independent proof that every projected BIO sequence reconstructs the exact original character-level slot span.
-
-The projection and transition checks share the same token-selection assumptions. In particular, the audit's character-coverage check excludes Unicode categories beginning with `C`, and the redundant-metaspace rule is specific to the observed XLM-R offset behavior. These choices require careful preservation and explicit accounting in any final data-preparation implementation.
+This pass confirms that the implemented projection procedure assigned tokens to all 31,783 annotated slots and passed its offset, coverage, conflict, continuity, and BIO-transition checks. The character-coverage check excludes Unicode categories beginning with `C`, and the redundant-metaspace rule is specific to the observed XLM-R offset behavior. These choices require explicit preservation and accounting in any final data-preparation implementation.
 
 No model training was performed, no training artifacts were created, no dataset files were modified, and no application/source code was changed during this follow-up audit.
 
-## 11. BIO round-trip reconstruction audit
+## 11. Initial BIO round-trip audit and decoder correction
 
-A further Kaggle audit processed all six baseline files with `FacebookAI/xlm-roberta-base` in fast-tokenizer mode. It decoded the projected BIO sequences back into slot spans and compared the resulting slot type, character span, and value against the source annotations.
+An initial BIO round-trip attempt reported 1,943 BIO decode errors and 702 record-level span/value mismatches. Investigation identified a decoder implementation flaw: it traversed tokenizer positions that had been excluded from the effective content-token sequence, allowing redundant metaspace/special positions to interrupt BIO sequences.
+
+Those initial mismatch counts are superseded by the corrected character-first audit in Section 12. They are retained here for audit traceability and must not be interpreted as dataset annotation failures.
+
+## 12. Corrected character-first BIO validation
+
+The corrected Kaggle cell derives character-level slot membership from the parsed source annotations, projects token labels from that character-level representation, and decodes only the ordered effective content-token sequence. Special and redundant metaspace positions are excluded from BIO sequence decoding under the tested selection rule.
 
 ### Results
 
-| Locale / split | Records checked | Source slots | Decoded slots | Exact span/value record matches | BIO decode errors |
+| Locale / split | Records | Source slots | Decoded slots | Exact span/value record matches | Redundant metaspace tokens |
 |---|---:|---:|---:|---:|---:|
-| bn-BD train | 11,166 | 11,061 | 11,061 | 11,166 / 11,166 | 0 |
-| bn-BD dev | 2,002 | 1,990 | 1,990 | 2,002 / 2,002 | 0 |
-| bn-BD test | 2,974 | 2,811 | 2,811 | 2,974 / 2,974 | 0 |
-| en-US train | 11,166 | 11,117 | 11,117 | 11,166 / 11,166 | 0 |
-| en-US dev | 2,002 | 1,989 | 1,989 | 2,002 / 2,002 | 0 |
-| en-US test | 2,974 | 2,815 | 2,815 | 2,974 / 2,974 | 0 |
-| **Total** | **32,284** | **31,783** | **31,783** | **32,284 / 32,284** | **0** |
+| bn-BD train | 11,166 | 11,061 | 11,061 | 11,166 / 11,166 | 3,200 |
+| bn-BD dev | 2,002 | 1,990 | 1,990 | 2,002 / 2,002 | 555 |
+| bn-BD test | 2,974 | 2,811 | 2,811 | 2,974 / 2,974 | 854 |
+| en-US train | 11,166 | 11,117 | 11,117 | 11,166 / 11,166 | 456 |
+| en-US dev | 2,002 | 1,989 | 1,989 | 2,002 / 2,002 | 79 |
+| en-US test | 2,974 | 2,815 | 2,815 | 2,974 / 2,974 | 129 |
+| **Total** | **32,284** | **31,783** | **31,783** | **32,284 / 32,284** | **5,273** |
 
-All programmed acceptance checks passed, including source reconstruction, offsets, slot/token alignment, BIO decoding, exact span comparison, exact value comparison, and ordinary slot-character coverage.
+**Global BIO decode errors: 0.**  
+**Exact span/value mismatches: 0.**  
+**Mismatch examples: none.**
+
+All programmed acceptance checks passed:
+
+- record and source-slot counts;
+- decoded-slot counts;
+- exact span/value record matches;
+- source annotation reconstruction;
+- no overlapping source slots;
+- valid tokenizer offsets;
+- no slots without effective tokens;
+- no token crossing a slot boundary;
+- no token-label conflicts;
+- no BIO decoding errors;
+- no uncovered ordinary slot characters;
+- no multiply covered ordinary slot characters.
+
+**Corrected character-first validation: PASS** for the implemented checks across all 32,284 records and 31,783 slot instances.
 
 ### Unicode format-control accounting
 
-- Format controls found inside annotated slot values: **19**.
-- Format controls without tokenizer coverage: **19**.
-- Bengali training: 14.
-- Bengali test: 5.
-- Bengali development and all English splits: 0.
+- Format controls inside annotated slot values: **19**.
+- Format controls not represented by tokenizer offsets: **19**.
+- Bengali training: **14**.
+- Bengali test: **5**.
+- Bengali development and all English splits: **0**.
+- The reported examples are U+200C ZERO WIDTH NON-JOINER and U+200D ZERO WIDTH JOINER.
 
-These 19 codepoints remain in the source dataset. Their lack of tokenizer coverage is an explicit limitation; they must not be silently deleted or normalized in the source data. The ordinary-character coverage acceptance check does not imply complete coverage of every Unicode codepoint.
+These codepoints remain present in the source dataset. Their lack of tokenizer offset representation is an explicit alignment limitation. They must not be silently deleted or normalized in the source data. The ordinary-character coverage checks do not imply complete coverage of every Unicode codepoint.
 
-### Interpretation and qualification boundary
+### Qualification boundary
 
-The result is a successful **BIO round-trip reconstruction consistency audit under the tested projection and decoding implementation**. The audit reconstructed all 31,783 slot instances and matched source spans and values for all 32,284 records, with zero decoding errors.
+The corrected result is a successful character-first label-projection and effective-token BIO round-trip consistency audit under the tested tokenizer-offset assumptions. It confirms that the corrected implementation reconstructs all 31,783 annotated slot instances and matches source spans and values in all 32,284 records.
 
-The word "independent" in the Kaggle audit's heading should not be interpreted as an independent implementation of the original label-generation path: the projected labels and their decoded spans still depend on the same source annotations and tokenizer-offset assumptions. This round trip is valuable implementation validation, but it is not an external gold-standard verification.
-
-A separate character-first validation is still recommended. It should construct per-codepoint slot membership directly from parsed source annotations, independently derive token-level labels from those character tags, and explicitly report every token/character disagreement, including format controls. This next audit is still a data-pipeline qualification step, not model training.
+This is stronger than the earlier structural-only checks, but it is not an external human review of the annotations or a wholly independent gold-standard evaluation. The source annotation spans and tokenizer offsets remain the underlying reference inputs. The 19 unrepresented format controls require an explicit policy decision before finalizing production preprocessing or training-label behavior.
 
 No dataset files were modified. No model training was started. No training artifacts were created. No application/source code was changed.
