@@ -58,7 +58,7 @@ The audit used the six baseline JSONL files. It did not train on the test split 
 | en-US dev | 2,002 | 8.10 | 15 | 32 | 0 | 1,989 / 1,989 |
 | en-US test | 2,974 | 8.03 | 15 | 70 | 0 | 2,815 / 2,815 |
 
-**XLM-R aggregate slot boundary alignment:** 32,983 / 32,983 (100%).
+**XLM-R aggregate slot boundary alignment:** 31,783 / 31,783 (100%).
 
 ### Multilingual BERT
 
@@ -72,7 +72,7 @@ The audit used the six baseline JSONL files. It did not train on the test split 
 | en-US test | 2,974 | 8.46 | 16 | 64 | 0 | 0% | 2,815 / 2,815 |
 
 **mBERT aggregate Bengali unknown tokens:** 2,402.  
-**mBERT aggregate slot boundary alignment:** 32,983 / 32,983 (100%).
+**mBERT aggregate slot boundary alignment:** 31,783 / 31,783 (100%).
 
 ## 5. Structural checks
 
@@ -83,7 +83,7 @@ The full-dataset audit reported the following for both tokenizers across all six
 | Annotation reconstruction errors | 0 | 0 |
 | Invalid tokenizer offsets | 0 | 0 |
 | Non-monotonic offset starts | 0 | 0 |
-| Annotated slot boundaries exactly aligned | 32,983 / 32,983 | 32,983 / 32,983 |
+| Annotated slot boundaries exactly aligned | 31,783 / 31,783 | 31,783 / 31,783 |
 | Utterances over 512 content tokens | 0 | 0 |
 
 The annotated text was parsed to recover slot character spans. Reconstructed plain text was compared with the corresponding `utt`. The tokenizer was called with `return_offsets_mapping=True`; special tokens were excluded from content-token statistics and boundary comparisons.
