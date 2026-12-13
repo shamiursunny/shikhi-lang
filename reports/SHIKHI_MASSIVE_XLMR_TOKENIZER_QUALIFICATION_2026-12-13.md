@@ -130,7 +130,6 @@ The next data-pipeline qualification should generate BIO labels from the charact
 - No HF authentication token was configured; public tokenizer downloads nevertheless completed successfully.
 - Dataset contents were read-only inputs during this audit.
 
-
 ## 10. XLM-R offset behavior and structural BIO projection audit
 
 A subsequent investigation examined XLM-R fast-tokenizer offsets in Bengali utterances containing Unicode format controls and standalone SentencePiece metaspace tokens.
@@ -182,6 +181,42 @@ This pass confirms that the implemented projection procedure assigned tokens to 
 
 The projection and transition checks share the same token-selection assumptions. In particular, the audit's character-coverage check excludes Unicode categories beginning with `C`, and the redundant-metaspace rule is specific to the observed XLM-R offset behavior. These choices require careful preservation and explicit accounting in any final data-preparation implementation.
 
-The next required qualification is an independent reconstruction audit: decode projected BIO labels into token spans, map those spans back to original character offsets, and compare slot type and character span/value against the source annotations. Any format-control code point not represented by token offsets must be reported explicitly rather than silently normalized or removed.
-
 No model training was performed, no training artifacts were created, no dataset files were modified, and no application/source code was changed during this follow-up audit.
+
+## 11. BIO round-trip reconstruction audit
+
+A further Kaggle audit processed all six baseline files with `FacebookAI/xlm-roberta-base` in fast-tokenizer mode. It decoded the projected BIO sequences back into slot spans and compared the resulting slot type, character span, and value against the source annotations.
+
+### Results
+
+| Locale / split | Records checked | Source slots | Decoded slots | Exact span/value record matches | BIO decode errors |
+|---|---:|---:|---:|---:|---:|
+| bn-BD train | 11,166 | 11,061 | 11,061 | 11,166 / 11,166 | 0 |
+| bn-BD dev | 2,002 | 1,990 | 1,990 | 2,002 / 2,002 | 0 |
+| bn-BD test | 2,974 | 2,811 | 2,811 | 2,974 / 2,974 | 0 |
+| en-US train | 11,166 | 11,117 | 11,117 | 11,166 / 11,166 | 0 |
+| en-US dev | 2,002 | 1,989 | 1,989 | 2,002 / 2,002 | 0 |
+| en-US test | 2,974 | 2,815 | 2,815 | 2,974 / 2,974 | 0 |
+| **Total** | **32,284** | **31,783** | **31,783** | **32,284 / 32,284** | **0** |
+
+All programmed acceptance checks passed, including source reconstruction, offsets, slot/token alignment, BIO decoding, exact span comparison, exact value comparison, and ordinary slot-character coverage.
+
+### Unicode format-control accounting
+
+- Format controls found inside annotated slot values: **19**.
+- Format controls without tokenizer coverage: **19**.
+- Bengali training: 14.
+- Bengali test: 5.
+- Bengali development and all English splits: 0.
+
+These 19 codepoints remain in the source dataset. Their lack of tokenizer coverage is an explicit limitation; they must not be silently deleted or normalized in the source data. The ordinary-character coverage acceptance check does not imply complete coverage of every Unicode codepoint.
+
+### Interpretation and qualification boundary
+
+The result is a successful **BIO round-trip reconstruction consistency audit under the tested projection and decoding implementation**. The audit reconstructed all 31,783 slot instances and matched source spans and values for all 32,284 records, with zero decoding errors.
+
+The word "independent" in the Kaggle audit's heading should not be interpreted as an independent implementation of the original label-generation path: the projected labels and their decoded spans still depend on the same source annotations and tokenizer-offset assumptions. This round trip is valuable implementation validation, but it is not an external gold-standard verification.
+
+A separate character-first validation is still recommended. It should construct per-codepoint slot membership directly from parsed source annotations, independently derive token-level labels from those character tags, and explicitly report every token/character disagreement, including format controls. This next audit is still a data-pipeline qualification step, not model training.
+
+No dataset files were modified. No model training was started. No training artifacts were created. No application/source code was changed.
