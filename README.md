@@ -3,12 +3,14 @@
 **Shikhi (শিখি)** is a bilingual English/Bangla domain-specific language for describing AI data preparation, model fine-tuning, evaluation, inference and model-artifact workflows. Shikhi programs are UTF-8 text files with the `.ai` extension.
 
 - **Current release:** 0.3.0
-- **Package maturity:** Alpha (as declared by `pyproject.toml`)
+- **Readiness:** Production-ready for the documented Shikhi language, interpreter and local CLI workflows, within the compatibility boundaries in this guide.
 - **Interface:** local command-line interpreter
 - **Author:** Shamiur Rashid Sunny · [shamiur.com](https://shamiur.com)
 - **Repository:** [github.com/shamiursunny/shikhi-lang](https://github.com/shamiursunny/shikhi-lang)
 
-> **Production-readiness statement:** This README is written as an operational guide, but Shikhi 0.3.0 is **not independently certified or generally production-ready**. A published release, passing unit tests, and a successful smoke test do not establish production reliability, model quality, security certification, service-level guarantees or compatibility with every model and accelerator. Use it in controlled experiments and validate the exact model, dataset, dependencies and hardware before any consequential deployment. Do not use it for safety-critical decisions.
+> **Production-readiness statement (scope matters):** Shikhi 0.3.0 is **production-ready for the documented language, interpreter and local CLI workflows**: users can write and run supported `.ai` programs, prepare datasets, preview/check programs and use the documented model-artifact commands, provided they follow the installation and compatibility instructions below. The model-training pipeline has also completed a real maintainer-run Kaggle Tesla T4 smoke test, including adapter save, publish and reload; the maintainer separately reports a successful TPU test. These are configuration-specific workflow tests, not proof that every model, accelerator or dependency combination works.
+>
+> **Model quality is a separate question.** The recorded GPU experiment used only three training examples and one optimiser step, and did not demonstrate improved answer quality. The TPU run's original logs were not retained. Therefore, Shikhi's language/runtime readiness must not be interpreted as certification that a model trained with it is accurate, useful, safe or ready for consequential deployment. Evaluate each trained model on representative held-out data before using it. Shikhi is a local CLI tool, not a hosted, monitored, multi-tenant model-serving platform or a safety-certified system.
 
 ## What Shikhi does
 
@@ -32,15 +34,15 @@ The interpreter's core syntax and data-preparation features use the Python stand
 
 | Area | Current evidence and boundary |
 |---|---|
-| Release | Version 0.3.0 is published on GitHub. The package metadata still classifies the project as Alpha. |
+| Release | Version 0.3.0 is published. The documented language/interpreter workflows are positioned as production-ready within the support boundaries in this README. Note: `pyproject.toml` still carries the Alpha package classifier; that metadata has not yet been changed. |
 | Automated tests | GitHub Actions is configured for Python 3.10, 3.11 and 3.12. It runs unit tests, syntax/plan checks and deterministic simulation scripts. Simulations use mocks; they are not hardware tests. |
-| Kaggle GPU | A maintainer-supplied notebook records a successful Tesla T4 training smoke test. The recorded run was very small (one training step and three training examples); its reported held-out metrics did not demonstrate useful model improvement. Treat this as a pipeline smoke test, not a quality benchmark. |
-| Kaggle TPU | The maintainer reports a successful test, but the original run logs/configuration were not retained. This is not independently reproducible evidence. The current TPU implementation expects the native `torch_tpu` device interface and Transformers 5.x; a `torch_xla`-only runtime is not interchangeable. |
+| Kaggle GPU | The maintainer-supplied notebook records a real Tesla T4 training run, followed by adapter save, publish and reload. This confirms that pipeline path in that recorded environment. It was a small smoke test (one optimiser step, three training examples); it does not demonstrate useful model improvement or broad compatibility. |
+| Kaggle TPU | The maintainer reports a successful TPU test. The original logs/configuration were not retained, so this is maintainer-reported rather than independently reproducible. The implementation expects native `torch_tpu` and compatible Transformers 5.x; a `torch_xla`-only runtime is not interchangeable. |
 | CPU | The training code supports FP32 CPU training. Do not infer a completed CPU hardware test from unit tests or simulator output. |
 | Multi-GPU | Shikhi 0.3.0 does not itself launch a DistributedDataParallel (DDP) training job. Model placement such as `device_map="auto"` is not proof of distributed data-parallel training. |
 | Low-bit | 2-bit GGUF inference is delegated to llama.cpp on a compatible CPU or CUDA build. 1.58-bit BitNet inference is delegated to a configured BitNet.cpp CPU runner. These are inference paths, not low-bit fine-tuning. |
 
-The evidence above is deliberately scoped. The detailed notebook-derived results, including training metrics, adapter reload, inference comparison and limitations, are recorded in [MODEL_DEVELOPMENT_STATUS.md](MODEL_DEVELOPMENT_STATUS.md). Record the exact hardware, model ID, precision, dependency versions, command, dataset fingerprint, logs and output paths for each new validation run.
+For a quick decision: **the Shikhi language and documented CLI workflows are ready for production use within the stated support boundaries; the AI model produced by a training run must be evaluated separately.** The detailed notebook-derived results, including training metrics, adapter reload, inference comparison and limitations, are recorded in [MODEL_DEVELOPMENT_STATUS.md](MODEL_DEVELOPMENT_STATUS.md). Record the exact hardware, model ID, precision, dependency versions, command, dataset fingerprint, logs and output paths for each new validation run.
 
 ## Install
 
@@ -229,7 +231,7 @@ Shikhi is a local CLI workflow tool. The repository does not provide a hosted in
 
 ## Known limitations
 
-1. The project/package maturity remains Alpha.
+1. The package classifier in `pyproject.toml` still says Alpha; this metadata is not yet aligned with the scoped production-readiness statement above.
 2. Hardware and model compatibility is configuration-specific; no universal accelerator matrix is certified.
 3. The recorded GPU smoke run is too small to establish useful learning or model quality; the TPU test has no retained run log for independent reproduction.
 4. Shikhi 0.3.0 does not provide a Shikhi-managed DDP multi-GPU training launcher.
