@@ -164,6 +164,190 @@ Your CSV/TSV instruction dataset should contain `instruction` and `output` colum
 
 For the full Kaggle GPU setup, notebook cell explanations, dataset mounting, output persistence and TPU runtime checks, see the [Kaggle guide](KAGGLE_GUIDE.md) and [Kaggle Quickstart notebook](KAGGLE_QUICKSTART.ipynb).
 
+## Complete Shikhi language command reference
+
+The Shikhi 0.3.0 interpreter registers **20 built-in language commands**. Each command has an English keyword and a Bangla keyword alias. These are executable statements implemented in the parser and handler registry in shikhi.py, not proposed or planned features.
+
+A Shikhi program is a UTF-8 text file ending in .ai. The interpreter reads it from top to bottom; each non-empty line is one statement. Use double quotes for paths, model identifiers and text containing spaces. Lines ending in a colon are currently ignored; they do not introduce executable blocks, loops or conditional bodies.
+
+### 1. Project goal and data preparation
+
+| Command | Bangla keyword | Syntax | What it does |
+|---|---|---|---|
+| **mission** | লক্ষ্য | mission "Build a support assistant" | Sets the descriptive goal for the current program. |
+| **knowledge** | তথ্য | knowledge "data/qa.csv" named training_data | Loads a local CSV, TSV, TXT, MD or JSON dataset. If named is omitted, the file name becomes the dataset name. |
+| **download** | ডাউনলোড | download "org/dataset" split train named source limit 5000 | Downloads a Hugging Face dataset split. The split defaults to train; limit is optional. Review dataset licensing and terms yourself. |
+| **clean** | পরিষ্কার | clean source remove_duplicates | Cleans a loaded dataset using remove_empty, remove_duplicates or max_chars N. |
+| **divide** | ভাগ | divide source 80/10/10 into train, valid, test seed 42 | Shuffles and splits a dataset into two or three named datasets. Percentages must be positive integers adding to 100. |
+| **report** | প্রতিবেদন | report train | Reports row count, columns, empty cells, duplicate rows and total characters. |
+| **show** | দেখাও | show train or show mission | Displays a dataset summary and sample row, the project mission, or known dataset names. |
+
+Accepted local data formats:
+
+- **CSV/TSV:** a header row and either instruction plus output columns, or a single text column.
+- **JSON:** a record object or a list of record objects with the same accepted structure.
+- **TXT/MD:** paragraphs separated by blank lines are loaded as text records.
+- Training and instruction-style evaluation require instruction and output values.
+
+### 2. Model selection and fine-tuning
+
+| Command | Bangla keyword | Syntax | What it does |
+|---|---|---|---|
+| **brain** | মস্তিষ্ক | brain "distilgpt2" | Selects a Hugging Face causal-language-model identifier. It selects the model; it does not itself download or train it. |
+| **teach** | শেখাও | teach brain with train epochs 3 lora 16 bits 16 device gpu | Runs the implemented LoRA fine-tuning pipeline using the selected base model and a named dataset. |
+
+The teach command supports these options. Defaults apply when an option is omitted.
+
+| Option | Default | Meaning and accepted boundary |
+|---|---:|---|
+| epochs | 3 | Training epochs, integer 1–100. |
+| lora | 16 | LoRA rank, integer 1–256. |
+| bits | 4 | Training precision/quantisation setting: 4, 8, 16 or 32. Actual availability depends on device and installed backend. |
+| device | auto | auto, cpu, gpu or tpu. |
+| lr | 0.0002 | Learning rate, greater than 0 and at most 1. |
+| batch | 2 | Per-device batch size, integer 1–1024. |
+| save_steps | 200 | Checkpoint save interval, integer 1–1,000,000. |
+| keep_checkpoints | 3 | Number of checkpoints to retain, integer 1–100. |
+| resume | auto | auto, none or a checkpoint path. |
+| validation | none | Name of a separately loaded validation dataset. It must differ from the training dataset. |
+| seed | 42 | Integer random seed. |
+| max_length | 1024 | Token sequence length, integer 8–131072. |
+| grad_accum | 1 | Gradient accumulation steps, integer 1–1024. |
+
+Example with validation and checkpoint controls:
+
+~~~ai
+brain "distilgpt2"
+teach brain with trainset epochs 3 lora 8 bits 16 device gpu lr 0.0002 batch 2 validation validset seed 42 max_length 512 grad_accum 4 save_steps 100 keep_checkpoints 2 resume auto
+~~~
+
+**What teach means:** it fine-tunes a compatible existing causal language model with LoRA. It is not a command for pre-training a foundation model from scratch. Hardware, precision, model architecture and dependency compatibility still apply. The current TPU route rejects 4-bit and 8-bit training; use the documented supported precision path in a compatible TorchTPU environment.
+
+### 3. Evaluation and model interaction
+
+| Command | Bangla keyword | Syntax | What it does |
+|---|---|---|---|
+| **quiz** | পরীক্ষা | quiz brain on testset | Generates answers for instruction/output records and reports exact-match and whitespace-token F1. |
+| **talk** | কথা | talk "What does this model do?" | Sends a prompt to the active trained/loaded model, or the configured low-bit inference backend. |
+| **smoke_test** | স্মোক_টেস্ট | smoke_test brain "Reply with READY." | Runs a short inference check against the active model. Without a prompt it uses a READY prompt. |
+
+Save a machine-readable evaluation report:
+
+~~~ai
+quiz brain on testset save "reports/evaluation.json"
+~~~
+
+The built-in quiz metrics are text-overlap metrics, not semantic or human evaluation. A high score on a small or unrepresentative dataset is not proof of model quality.
+
+### 4. Adapter and model lifecycle
+
+| Command | Bangla keyword | Syntax | What it does |
+|---|---|---|---|
+| **publish** | প্রকাশ | publish brain to "published_adapter" | Copies the current trained adapter to a new relative directory inside the working directory. It refuses to overwrite an existing destination. |
+| **load** | লোড | load "published_adapter" base "org/base-model" | Loads an existing PEFT/LoRA adapter and its base model for inference or merging. The base model may be read from Shikhi metadata; otherwise provide it explicitly. |
+| **merge** | মার্জ | merge brain to "merged_model" | Merges the active adapter into its base model and saves a standalone Hugging Face model directory. |
+| **export** | রপ্তানি | export brain format gguf precision f16 to "model.gguf" | Converts a previously merged Hugging Face model to GGUF through a local llama.cpp checkout configured with LLAMA_CPP_DIR. Precision: f16, bf16 or f32. |
+| **quantize** | কোয়ান্টাইজ | quantize "model.gguf" to q4_k_m "model-q4.gguf" | Quantises an existing GGUF file using the local llama.cpp llama-quantize executable. Supported types: Q2_K, Q3_K_M, Q4_0, Q4_K_M, Q5_K_M, Q6_K and Q8_0. |
+
+The normal artifact sequence is:
+
+~~~ai
+teach brain with trainset epochs 3 lora 8 bits 16 device gpu
+quiz brain on testset save "reports/evaluation.json"
+publish brain to "adapter_release"
+load "adapter_release" base "distilgpt2"
+smoke_test brain "Reply with READY."
+merge brain to "merged_model"
+export brain format gguf precision f16 to "model-f16.gguf"
+quantize "model-f16.gguf" to q4_k_m "model-q4_k_m.gguf"
+~~~
+
+Run only the stages you need. GGUF export and quantisation are not required when using a PEFT adapter directly with Transformers.
+
+### 5. Low-bit inference
+
+| Command | Bangla keyword | Syntax | What it does |
+|---|---|---|---|
+| **lowbit** | লোবিট | lowbit "models/model.gguf" precision 2 backend llamacpp device cpu | Selects a local low-bit inference model and backend. It does not download, train or quantise the model. |
+
+Supported configurations in this release:
+
+- **2-bit GGUF:** precision 2, backend llamacpp, device cpu or gpu. GPU use requires a CUDA-enabled llama.cpp Python binding built for the target environment.
+- **1.58-bit BitNet:** precision 1.58, backend bitnet, device cpu. The documented BitNet.cpp runner is CPU-only; GPU selection is rejected.
+- The low-bit model must already exist locally and use the .gguf extension. The runtime/toolchain must confirm that it is a compatible model.
+
+Example:
+
+~~~ai
+lowbit "models/model-q2.gguf" precision 2 backend llamacpp device cpu
+talk "Summarise the model's purpose."
+~~~
+
+### 6. AI helper/provider integration
+
+The agent command connects to a configured chat-completion provider for dataset-example generation or draft-program creation. It is an optional network integration, not a local training engine.
+
+| Command form | What it does |
+|---|---|
+| agent "pollinations" | Selects the default Pollinations-compatible endpoint; no API key is configured by default. |
+| agent "groq" | Selects Groq; requires the GROQ_API_KEY environment variable. |
+| agent "gemini" | Selects Gemini; requires the GEMINI_API_KEY environment variable. |
+| agent "openai" | Selects OpenAI; requires the OPENAI_API_KEY environment variable. |
+| agent make 100 examples about "topic" named generated_data | Requests up to 500 instruction/output examples, validates returned JSONL records and writes a CSV file. Review generated data before training. |
+| agent suggest | Requests a Shikhi program draft and saves it as suggested.ai. Review and check it before running. |
+
+Example:
+
+~~~ai
+agent "groq"
+agent make 50 examples about "Bangla customer support" named support_data
+report support_data
+~~~
+
+Provider calls need network access and may send the supplied topic or prompt to the selected external service. Do not send confidential or personal data unless the provider's terms and your permissions allow it.
+
+### 7. Built-in help and CLI commands
+
+| Command | Purpose |
+|---|---|
+| help / সাহায্য | Prints the interpreter's built-in command summary. |
+| shikhi --version | Prints the installed interpreter version. |
+| shikhi --help | Prints CLI usage. |
+| shikhi run program.ai | Executes a .ai program. |
+| shikhi run program.ai --check | Parses the program only; it does not run handlers, read datasets, download models or import ML runtimes. |
+| shikhi run program.ai --plan | Previews the intended workflow. Some local data may be read; live training and provider network calls are skipped by preview handlers. |
+
+The shorter legacy form shikhi program.ai is also accepted. --check and --plan are mutually exclusive.
+
+### 8. All 20 language keywords at a glance
+
+| # | English | বাংলা | Main workflow stage |
+|---:|---|---|---|
+| 1 | mission | লক্ষ্য | Project goal |
+| 2 | knowledge | তথ্য | Local data import |
+| 3 | download | ডাউনলোড | Dataset acquisition |
+| 4 | clean | পরিষ্কার | Data cleaning |
+| 5 | divide | ভাগ | Dataset splitting |
+| 6 | report | প্রতিবেদন | Dataset analysis |
+| 7 | show | দেখাও | Inspect current state |
+| 8 | brain | মস্তিষ্ক | Base-model selection |
+| 9 | teach | শেখাও | LoRA fine-tuning |
+| 10 | quiz | পরীক্ষা | Model evaluation |
+| 11 | talk | কথা | Inference |
+| 12 | smoke_test | স্মোক_টেস্ট | Inference sanity check |
+| 13 | publish | প্রকাশ | Save/copy adapter |
+| 14 | load | লোড | Load adapter |
+| 15 | merge | মার্জ | Merge adapter |
+| 16 | export | রপ্তানি | Convert merged model to GGUF |
+| 17 | quantize | কোয়ান্টাইজ | GGUF quantisation |
+| 18 | lowbit | লোবিট | Low-bit inference setup |
+| 19 | agent | সহকারী | AI helper/provider integration |
+| 20 | help | সাহায্য | In-language help |
+
+**Important scope note:** “End-to-end AI model development language” describes the workflow Shikhi orchestrates across these implemented commands: data acquisition/preparation, existing-model selection, LoRA fine-tuning, evaluation, inference, adapter/model lifecycle, conversion and low-bit inference. It does not mean every algorithm or model architecture is implemented natively in Shikhi. The interpreter delegates specialised ML, model-hub and conversion work to its Python libraries and external runtimes. The current .ai language does not implement general-purpose constructs such as variables, user-defined functions, loops, conditionals or arbitrary Python execution.
+
+---
+
 ## Hardware and precision support
 
 The requested device is selected with `device auto`, `device cpu`, `device gpu` or `device tpu` in a `teach` statement.
