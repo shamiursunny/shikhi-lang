@@ -1,4 +1,6 @@
-# Shikhi 0.3.0 development status
+# Shikhi 0.3.0 development status — historical snapshot
+
+> **Historical note:** This document describes the pre-release development branch and is retained for history. Its `0.3.0.dev1` metadata and pre-release checklist are superseded by the published 0.3.0 release. For the recorded real-model experiment and current evidence boundaries, see [MODEL_DEVELOPMENT_STATUS.md](MODEL_DEVELOPMENT_STATUS.md) and [README.md](README.md). Do not use the old checklist below as the current release status.
 
 Branch: feature/shikhi-0.3.0-end-to-end
 
