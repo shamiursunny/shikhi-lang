@@ -34,7 +34,7 @@ The interpreter's core syntax and data-preparation features use the Python stand
 
 | Area | Current evidence and boundary |
 |---|---|
-| Release | Version 0.3.0 is published. The documented language/interpreter workflows are positioned as production-ready within the support boundaries in this README. Note: `pyproject.toml` still carries the Alpha package classifier; that metadata has not yet been changed. |
+| Release | Version 0.3.0 is published. The documented language/interpreter workflows are positioned as production-ready within the support boundaries in this README. The package metadata now uses the `Production/Stable` development-status classifier; this describes the documented release scope and does not imply universal hardware compatibility, model-quality guarantees or enterprise certification. |
 | Automated tests | GitHub Actions is configured for Python 3.10, 3.11 and 3.12. It runs unit tests, syntax/plan checks and deterministic simulation scripts. Simulations use mocks; they are not hardware tests. |
 | Kaggle GPU | The maintainer-supplied notebook records a real Tesla T4 training run, followed by adapter save, publish and reload. This confirms that pipeline path in that recorded environment. It was a small smoke test (one optimiser step, three training examples); it does not demonstrate useful model improvement or broad compatibility. |
 | Kaggle TPU | The maintainer reports a successful TPU test. The original logs/configuration were not retained, so this is maintainer-reported rather than independently reproducible. The implementation expects native `torch_tpu` and compatible Transformers 5.x; a `torch_xla`-only runtime is not interchangeable. |
@@ -231,7 +231,7 @@ Shikhi is a local CLI workflow tool. The repository does not provide a hosted in
 
 ## Known limitations
 
-1. The package classifier in `pyproject.toml` still says Alpha; this metadata is not yet aligned with the scoped production-readiness statement above.
+1. Production/Stable is a package maturity classifier, not a claim of universal compatibility, model-quality guarantees or enterprise certification. Use only the documented and tested workflows and compatibility boundaries described above.
 2. Hardware and model compatibility is configuration-specific; no universal accelerator matrix is certified.
 3. The recorded GPU smoke run is too small to establish useful learning or model quality; the TPU test has no retained run log for independent reproduction.
 4. Shikhi 0.3.0 does not provide a Shikhi-managed DDP multi-GPU training launcher.
