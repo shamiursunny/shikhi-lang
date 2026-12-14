@@ -40,7 +40,7 @@ The interpreter's core syntax and data-preparation features use the Python stand
 | Multi-GPU | Shikhi 0.3.0 does not itself launch a DistributedDataParallel (DDP) training job. Model placement such as `device_map="auto"` is not proof of distributed data-parallel training. |
 | Low-bit | 2-bit GGUF inference is delegated to llama.cpp on a compatible CPU or CUDA build. 1.58-bit BitNet inference is delegated to a configured BitNet.cpp CPU runner. These are inference paths, not low-bit fine-tuning. |
 
-The evidence above is deliberately scoped. Record the exact hardware, model ID, precision, dependency versions, command, dataset fingerprint, logs and output paths for each new validation run.
+The evidence above is deliberately scoped. The detailed notebook-derived results, including training metrics, adapter reload, inference comparison and limitations, are recorded in [MODEL_DEVELOPMENT_STATUS.md](MODEL_DEVELOPMENT_STATUS.md). Record the exact hardware, model ID, precision, dependency versions, command, dataset fingerprint, logs and output paths for each new validation run.
 
 ## Install
 
