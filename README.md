@@ -44,6 +44,22 @@ The interpreter's core syntax and data-preparation features use the Python stand
 
 For a quick decision: **the Shikhi language and documented CLI workflows are ready for production use within the stated support boundaries; the AI model produced by a training run must be evaluated separately.** The detailed notebook-derived results, including training metrics, adapter reload, inference comparison and limitations, are recorded in [MODEL_DEVELOPMENT_STATUS.md](MODEL_DEVELOPMENT_STATUS.md). Record the exact hardware, model ID, precision, dependency versions, command, dataset fingerprint, logs and output paths for each new validation run.
 
+## Compliance and responsible AI
+
+Shikhi is developed with a compliance-aware approach. The repository documents selected international AI, data-protection, cybersecurity, intellectual-property and software-supply-chain requirements, including future commencement dates and jurisdiction-specific scope limitations.
+
+**This is not a claim of worldwide legal compliance or regulatory certification.** Shikhi is a local AI workflow language and interpreter. Whether a law applies depends on the actual product, processing activity, market, legal role and downstream use. Users remain responsible for checking their datasets, model licences, personal-data permissions and deployment obligations.
+
+The compliance documentation is maintained separately so that legal references can be reviewed without obscuring the language and command reference:
+
+- [Global AI and software compliance register](COMPLIANCE.md)
+- [Data governance and dataset rights](DATA_GOVERNANCE.md)
+- [Responsible AI development and deployment](RESPONSIBLE_AI.md)
+- [Software supply chain and third-party rights](SOFTWARE_SUPPLY_CHAIN.md)
+- [Security policy and vulnerability reporting](SECURITY.md)
+
+The register was reviewed on **18 December 2026** and is scheduled for quarterly review. Laws and commencement dates can change; consult the official sources linked in the documents and obtain qualified legal advice for a specific jurisdiction or deployment.
+
 ## Install
 
 Python 3.10 or newer is required.
