@@ -64,12 +64,14 @@ The published Bangla text states that the Bangla version prevails in the event o
 
 #### Cyber Security Act 2026 (Act No. 81 of 2026)
 
-**Status:** enacted 10 April 2026; check the latest Gazette for subsequent amendments and implementing instruments.  
-**Shikhi relevance:** software, computer systems, data, access controls and AI tools appear within the Act's subject matter. The relevance of a particular offence or duty depends on conduct and jurisdiction; the existence of the Act does not mean an ordinary Shikhi workflow is prohibited.
+**Status:** enacted as Act No. 81 of 2026 on 10 April 2026 and amended by the Cyber Security (Amendment) Act 2026 (Act No. 99 of 2026) on 1 July 2026. The amendment omitted section 20 of the principal Act and took effect immediately. Check the latest Gazette for any later amendments and implementing instruments.
+**Shikhi relevance:** the Act's definitions expressly refer to software makers, algorithm developers, AI virtual-agent developers, AI tools and computer data. This makes Bangladesh-specific review particularly important, but it does not mean every provision applies to every developer or that an ordinary Shikhi workflow is prohibited. The relevant section, actor, conduct and jurisdiction must be assessed.
 
 Official references:
 - [Bangladesh Laws: Cyber Security Act 2026](https://bdlaws.minlaw.gov.bd/act-print-1710/section-print-57943.html)
-- [Bangladesh Government Press Gazette index](https://www.dpp.gov.bd/bgpress/bangla/index.php/document/extraordinary_gazettes_monthly/2026-04-14)
+- [Bangladesh Laws: Cyber Security (Amendment) Act 2026, Act No. 99](https://bdlaws.minlaw.gov.bd/act-print-1728.html)
+- [Bangladesh Government Press: April 2026 Gazette index](https://www.dpp.gov.bd/bgpress/bangla/index.php/document/extraordinary_gazettes_monthly/2026-04-14)
+- [Bangladesh Government Press: July 2026 Gazette index](https://www.dpp.gov.bd/bgpress/index.php/document/get_extraordinary/62172)
 
 ### European Union / EEA
 
