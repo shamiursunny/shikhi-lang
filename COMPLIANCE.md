@@ -163,9 +163,9 @@ Official references:
 
 #### Digital Personal Data Protection Act 2023 and DPDP Rules 2025
 
-**Status:** enacted rules with phased commencement. The Gazette states that Rules 1, 2 and 17–21 commenced on publication; Rule 4 is scheduled one year after publication; Rules 3, 5–16, 22 and 23 are scheduled eighteen months after publication.
+**Status:** enacted rules with phased commencement. The Gazette was published on 13 November 2025. Rules 1, 2 and 17–21 commenced on publication. Rule 4 commenced on 13 November 2026. Rules 3, 5–16, 22 and 23 are scheduled to commence on 13 May 2027, eighteen months after publication, subject to any later amendment or commencement instrument.
 
-**Shikhi relevance:** users processing personal data relating to people in India must check the Act, rules, commencement notifications, exemptions and cross-border provisions applicable to their activity. The main group of rules scheduled for eighteen months after publication points to May 2027, subject to the exact Gazette publication date and any later amendments or notifications.
+**Shikhi relevance:** users processing personal data relating to people in India must check the Act, rules, commencement notifications, exemptions and cross-border provisions applicable to their activity. The May 2027 commencement milestone is upcoming at this review date.
 
 Official reference:
 - [Ministry of Electronics and Information Technology: DPDP Rules 2025 Gazette](https://www.meity.gov.in/static/uploads/2025/11/53450e6e5dc0bfa85ebd78686cadad39.pdf)
