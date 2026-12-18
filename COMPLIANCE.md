@@ -207,6 +207,42 @@ Official references:
 - [Cyberspace Administration of China: Labelling Measures (Chinese text)](https://www.cac.gov.cn/2025-03/14/c_1743654684782215.htm)
 - [Cyberspace Administration of China: announcement](https://www.cac.gov.cn/2025-03/14/c_1743654685899683.htm)
 
+### Australia
+
+#### Proposed Australian AI Standards legislation
+
+**Status as checked on 18 December 2026:** announced policy and planned legislation, not yet an enacted AI statute in the official material reviewed here. On 10 November 2026, the Australian Government announced that it intends to legislate mandatory AI safety and security protections through Australian AI Standards, focused on frontier AI companies wishing to operate in Australia. The Government said further details would follow as detailed work and consultation continued.
+
+The announced policy areas include security controls throughout development and deployment, serious-risk management, independent evaluation, rapid incident notification, published safety/security frameworks and adaptation to updated standards. These should be described as announced future legislative intentions, not present statutory duties, until legislation is introduced, passed and commenced.
+
+**Shikhi relevance:** the current project is not identified as a frontier AI developer. Monitor the proposed legislation and assess its final thresholds and definitions if Shikhi's model-development scale or business model changes. Existing Australian privacy, copyright, consumer, discrimination and sector-specific laws may apply independently.
+
+Official reference:
+- [Prime Minister of Australia: new AI safety and security protections, 10 November 2026](https://www.pm.gov.au/media/new-australian-ai-safety-and-security-protections)
+
+### Singapore
+
+#### Model AI Governance Framework for Agentic AI
+
+**Status:** government guidance, not a standalone AI statute. Singapore's Ministry of Digital Development and Information announced the Model AI Governance Framework for Agentic AI on 22 January 2026. It recommends organisational and technical safeguards, risk management, human accountability and clear oversight.
+
+**Shikhi relevance:** useful voluntary guidance if Shikhi later adds more autonomous agents or if users deploy agentic systems. Singapore's privacy, cybersecurity, consumer and sector-specific laws remain relevant where their scope is met. Do not present the framework itself as a binding statutory compliance certification.
+
+Official references:
+- [Singapore MDDI: Model AI Governance Framework for Agentic AI](https://www.mddi.gov.sg/newsroom/singapore-launches-new-model-ai-governance-framework-for-agentic-ai--/)
+- [Singapore MDDI: parliamentary response on agentic AI governance, 5 August 2026](https://www.mddi.gov.sg/newsroom/mddi-s-response-to-pq-on-extending-model-ai-governance-framework-and-ai-verify-to-cover-agentic-ai-systems/)
+
+### United Arab Emirates
+
+#### Federal Decree-Law on the use of AI systems by federal entities (announced December 2026)
+
+**Status:** the Emirates News Agency reported on 8 December 2026 that the UAE Government had issued a Federal Decree-Law regulating AI use by federal entities. The reported scope covers federal entities, their committees and entities or persons entrusted with government functions. The report expressly states that the law does not apply to private-sector establishments or establishments in free zones or financial free zones.
+
+**Shikhi relevance:** not a general private-sector AI law on the description available. It may matter if Shikhi or a user is entrusted with government functions or supplies a covered federal-entity workflow. The exact decree number, official Arabic text, commencement and implementing Cabinet rules should be obtained and checked before making a legal determination.
+
+Official reference:
+- [Emirates News Agency: UAE Federal Decree-Law on AI use by federal entities, 8 December 2026](https://www.wam.ae/en/article/c3ncxte-uae-government-issues-federal-decree-law)
+
 ### Canada
 
 #### Proposed Artificial Intelligence and Data Act (AIDA), Bill C-27
