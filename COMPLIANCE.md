@@ -211,22 +211,25 @@ Official references:
 
 #### Proposed Artificial Intelligence and Data Act (AIDA), Bill C-27
 
-**Status:** Bill C-27 died on the order paper when Parliament was prorogued in January 2025; it did not become law. It must not be listed as a current Canadian AI statute. Existing Canadian privacy, consumer-protection, human-rights and sector-specific laws continue to apply.
+**Status:** Bill C-27 died on the order paper when Parliament was dissolved in March 2025; it did not become law. A Canadian Government briefing published in 2026 states that there was no AI-specific federal legislation before the House at the time of that briefing. It identifies existing privacy, copyright, criminal, human-rights and sector-specific laws as continuing to apply. This status should be rechecked for any bill introduced after the briefing date.
 
-**Shikhi relevance:** monitor any replacement federal AI legislation and applicable provincial laws.
+**Shikhi relevance:** monitor replacement federal legislation and provincial rules, including employment and privacy requirements.
 
-Official reference:
+Official references:
+- [Government of Canada: Ministerial briefing on AI regulation](https://www.ised-isde.canada.ca/site/ised/en/parliamentary-committee-briefing-materials/minister-artificial-intelligence-and-digital-innovation-and-minister-responsible-federal-economic)
 - [Office of the Privacy Commissioner of Canada: 2024–25 annual report](https://www.priv.gc.ca/media/6606/annual-report-2024-25.pdf)
 
 ### Brazil
 
 #### AI Bill PL 2338/2023
 
-**Status:** the Brazilian Senate approved a substitute and sent the bill to the Chamber of Deputies in March 2025. The Senate record reviewed here does not establish that it has become law. Treat it as proposed legislation unless and until an enacted text is verified.
+**Status as checked on 18 December 2026:** not enacted. The Chamber approved an urgency request on 16 December 2026, and the bill was awaiting plenary deliberation. The Chamber's official tracking page recorded that the matter was not considered when the 16 December session ended; the Chamber reported on 17 December that a vote was expected on 21 December. This is a live legislative development, not an enacted obligation. Recheck the bill before relying on this status.
 
-**Shikhi relevance:** monitor the legislative process before claiming that a comprehensive Brazilian AI law is in force.
+**Shikhi relevance:** monitor the bill and any substitute text closely. If enacted, the final text, commencement clause, implementing rules and Shikhi's role in the relevant activity will determine whether obligations apply.
 
-Official reference:
+Official references:
+- [Brazilian Chamber of Deputies: PL 2338/2023 legislative status](https://www.camara.leg.br/proposicoesWeb/fichadetramitacao?idProposicao=2487262)
+- [Chamber report, 17 December 2026: vote expected on 21 December](https://www.camara.leg.br/noticias/1331185-camara-pode-votar-na-segunda-feira-projeto-que-regulamenta-a-inteligencia-artificial)
 - [Brazilian Federal Senate: PL 2338/2023 status](https://www25.senado.leg.br/web/atividade/materias/-/materia/157233)
 
 ## 5. Cross-border obligations that need separate review
