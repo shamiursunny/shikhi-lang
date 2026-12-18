@@ -12,7 +12,7 @@ Older versions may not receive security fixes. Users should upgrade only after c
 
 Preferred route:
 1. Check the repository's GitHub **Security** tab for a private vulnerability-reporting option. If private vulnerability reporting is enabled, use it.
-2. If that option is not available, contact the maintainer through the public contact channel on [shamiur.com](https://shamiur.com). Do not send exploit details through a public issue.
+2. If that option is not available, use a private contact method explicitly published by the maintainer, if one is available. Do not send exploit details through a public issue. If no private reporting route is published, the maintainer should enable GitHub private vulnerability reporting before advertising a supported disclosure channel.
 
 A useful report includes:
 - affected version, commit or branch;
