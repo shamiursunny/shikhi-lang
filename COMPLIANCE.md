@@ -58,7 +58,7 @@ Practical topics to assess include lawful processing, transparency, data-subject
 
 Official references:
 - [Bangladesh Government Press: April 2026 extraordinary Gazette index](https://www.dpp.gov.bd/bgpress/bangla/index.php/document/extraordinary_gazettes_monthly/2026-04-14)
-- [Published Gazette text of Act No. 63 of 2026 (Bangla)](https://vdpo.org/laws/bangladesh/personal-data-protection-act-63-2026-official-bangla.pdf)
+- [Published Gazette text of Act No. 63 of 2026 (Bangla)](https://www.dpp.gov.bd/bgpress/bangla/index.php/home/download_file/gazettes/61156_38449.pdf)
 
 The published Bangla text states that the Bangla version prevails in the event of a conflict with an English translation. Obtain Bangladesh legal advice for authoritative interpretation.
 
