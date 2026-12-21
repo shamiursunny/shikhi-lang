@@ -5,6 +5,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 import shikhi
+from shikhi import inference
 
 
 class DataPreparation030Tests(unittest.TestCase):
@@ -194,7 +195,7 @@ class DataPreparation030Tests(unittest.TestCase):
             previous = os.getcwd()
             os.chdir(directory)
             try:
-                with patch.object(shikhi, "evaluate_dataset", return_value=result):
+                with patch.object(inference, "evaluate_dataset", return_value=result):
                     shikhi.do_quiz(st, args)
                 import json
                 with open("reports/final.json", encoding="utf-8") as handle:

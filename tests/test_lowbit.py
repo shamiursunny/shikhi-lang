@@ -3,7 +3,10 @@ import os
 import tempfile
 import unittest
 from unittest.mock import patch, MagicMock
+import shutil
+
 import shikhi
+from shikhi import agent, inference, interpreter, lowbit, training
 
 
 class LowBitConfigurationTests(unittest.TestCase):
@@ -92,11 +95,11 @@ class LowBitConfigurationTests(unittest.TestCase):
         st.lowbit_config = {"model": self.model, "precision": "2",
                             "backend": "llamacpp", "device": "cpu"}
         with (
-            patch.object(shikhi, "lowbit_generate", return_value="low-bit answer") as lowbit,
-            patch.object(shikhi, "generate_answer") as standard,
+            patch.object(lowbit, "lowbit_generate", return_value="low-bit answer") as lowbit_mock,
+            patch.object(inference, "generate_answer") as standard,
         ):
             shikhi.do_talk(st, {"text": "hello"})
-        lowbit.assert_called_once_with(st, "hello")
+        lowbit_mock.assert_called_once_with(st, "hello")
         standard.assert_not_called()
         self.assertIn("low-bit answer", st.steps[-1][1])
 

@@ -3,7 +3,10 @@ import os
 import tempfile
 import unittest
 from unittest.mock import patch
+import shutil
+
 import shikhi
+from shikhi import agent, inference, interpreter, lowbit, training
 
 
 def run_program(text, dry_run=True):
@@ -91,7 +94,7 @@ class ParserTests(unittest.TestCase):
 
     def test_publish_default_and_bangla_named(self):
         self.assertEqual(shikhi.parse_statement("publish brain")[1]["dir"], "shikhi_output")
-        self.assertEqual(shikhi.parse_statement('তথ্য "qa.csv" نام qa')[1]["name"], "qa")
+        self.assertEqual(shikhi.parse_statement('তথ্য "qa.csv" নাম qa')[1]["name"], "qa")
 
 
 class DatasetTests(unittest.TestCase):
@@ -143,12 +146,12 @@ class DatasetTests(unittest.TestCase):
 
 class RunnerTests(unittest.TestCase):
     def test_check_is_syntax_only(self):
-        with patch.object(shikhi, "HANDLERS", side_effect=AssertionError("handler ran")):
+        with patch.object(interpreter, "HANDLERS", side_effect=AssertionError("handler ran")):
             st = shikhi.run('knowledge "missing.csv" named data', check_only=True)
         self.assertTrue(st.check_only)
 
     def test_plan_does_not_call_network(self):
-        with patch.object(shikhi, "agent_chat", side_effect=AssertionError("network called")):
+        with patch.object(agent, "agent_chat", side_effect=AssertionError("network called")):
             st = run_program('agent "pollinations"\nagent make 5 examples about "topic" named gen')
         self.assertFalse(any("created" in msg for _, msg in st.steps))
 
@@ -195,7 +198,7 @@ class Stage2Tests(unittest.TestCase):
         st.model_id = "org/test-model"
         st.datasets["train"] = [{"instruction": "Q", "output": "A"}]
         args = {"data": "train", "epochs": 1, "lora": 8, "bits": 16, "lr": 0.0002, "batch": 1}
-        with patch.object(shikhi, "real_train") as train:
+        with patch.object(training, "real_train") as train:
             st.dry_run = True
             shikhi.do_teach(st, args)
             train.assert_not_called()
@@ -213,7 +216,7 @@ class Stage2Tests(unittest.TestCase):
         st = self._state_with_adapter()
         st.datasets["test"] = [{"instruction": "Q1", "output": "the correct answer"},
                                 {"instruction": "Q2", "output": "another answer"}]
-        with patch.object(shikhi, "generate_answer", side_effect=["the correct answer", "another answer"]):
+        with patch.object(inference, "generate_answer", side_effect=["the correct answer", "another answer"]):
             result = shikhi.evaluate_dataset(st, "test")
         self.assertEqual(result["examples"], 2)
         self.assertEqual(result["exact_match"], 1.0)
@@ -227,7 +230,7 @@ class Stage2Tests(unittest.TestCase):
 
     def test_talk_calls_generation_backend(self):
         st = shikhi.State()
-        with patch.object(shikhi, "generate_answer", return_value="A verified answer") as generate:
+        with patch.object(inference, "generate_answer", return_value="A verified answer") as generate:
             shikhi.do_talk(st, {"text": "Question?"})
         generate.assert_called_once_with(st, "Question?")
         self.assertIn("A verified answer", st.steps[-1][1])
@@ -251,8 +254,8 @@ class Stage2Tests(unittest.TestCase):
         st = shikhi.State()
         st.dry_run = True
         st.datasets["test"] = [{"instruction": "Q", "output": "A"}]
-        with patch.object(shikhi, "generate_answer", side_effect=AssertionError("model called")), \
-             patch.object(shikhi.shutil, "copytree", side_effect=AssertionError("copy called")):
+        with patch.object(inference, "generate_answer", side_effect=AssertionError("model called")), \
+             patch.object(shutil, "copytree", side_effect=AssertionError("copy called")):
             shikhi.do_quiz(st, {"data": "test"})
             shikhi.do_talk(st, {"text": "Q"})
             shikhi.do_publish(st, {"dir": "out"})
@@ -266,8 +269,8 @@ brain "org/test-model"
         st.model_id = "org/test-model"
         st.datasets["train"] = [{"instruction": "Q", "output": "A"}]
         st.datasets["test"] = [{"instruction": "Q", "output": "A"}]
-        with patch.object(shikhi, "real_train") as train, \
-             patch.object(shikhi, "generate_answer", return_value="A"):
+        with patch.object(training, "real_train") as train, \
+             patch.object(inference, "generate_answer", return_value="A"):
             shikhi.do_teach(st, {"data": "train", "epochs": 1, "lora": 8, "bits": 16, "lr": 0.0002, "batch": 1})
             train.assert_called_once_with(st)
             result = shikhi.evaluate_dataset(st, "test")
